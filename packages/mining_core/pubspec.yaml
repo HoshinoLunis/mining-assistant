@@ -1,0 +1,9 @@
+name: mining_core
+description: 选矿计算助手的单位与计算核心
+publish_to: none
+version: 0.1.0
+environment:
+  sdk: ^3.14.0
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.26.0
