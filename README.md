@@ -2,6 +2,16 @@
 
 面向选矿专业学生、实验室人员和选厂技术人员的中文 Android 计算工具。应用完全离线运行，无广告。正式 APK 不申请互联网权限或危险存储权限，计算历史、自定义公式和应用设置均存储在本机 SQLite 中。可通过系统文件选择器导入和导出公式。
 
+## 界面截图
+
+| 工作台 | 批次试验指标汇总 |
+| :---: | :---: |
+| <img src="docs/screenshots/workbench.jpg" alt="工作台的工具搜索和快速分类" width="260"> | <img src="docs/screenshots/batch-test-summary.jpg" alt="批次试验指标汇总的精矿产率和干重结果" width="260"> |
+
+| 按药剂质量计算配制体积 | 通用计算器 |
+| :---: | :---: |
+| <img src="docs/screenshots/reagent-preparation.jpg" alt="根据药剂质量和浓度计算配制体积" width="260"> | <img src="docs/screenshots/general-calculator.jpg" alt="带科学模式入口的通用计算器键盘" width="260"> |
+
 ## 功能
 
 | 模块 | 内置工具 |
