@@ -4,9 +4,11 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.OpenableColumns
+import android.provider.Settings
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -30,6 +32,7 @@ class MainActivity : FlutterActivity() {
     private class FormulaIoException(val code: String, message: String) : IOException(message)
 
     private val io = Executors.newSingleThreadExecutor()
+    private var updateChannel: MethodChannel? = null
     private var channel: MethodChannel? = null
     private var documentRequest: DocumentRequest? = null
     private var dartReady = false
@@ -42,9 +45,15 @@ class MainActivity : FlutterActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             "dev.mineraltools.mining_assistant/formula_io",
         ).also { it.setMethodCallHandler(::onFormulaMethod) }
+        updateChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "dev.mineraltools.mining_assistant/app_update",
+        ).also { it.setMethodCallHandler(::onUpdateMethod) }
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        updateChannel?.setMethodCallHandler(null)
+        updateChannel = null
         channel?.setMethodCallHandler(null)
         channel = null
         dartReady = false
@@ -69,6 +78,79 @@ class MainActivity : FlutterActivity() {
         io.shutdownNow()
         super.onDestroy()
     }
+
+    @Suppress("DEPRECATION")
+    private fun onUpdateMethod(call: MethodCall, result: MethodChannel.Result) {
+        try {
+            when (call.method) {
+                "getEnvironment" -> {
+                    val info = packageManager.getPackageInfo(packageName, 0)
+                    val root = File(cacheDir, "app_updates")
+                    if (!root.isDirectory && !root.mkdirs()) {
+                        throw IOException("Cannot create update cache")
+                    }
+                    result.success(mapOf(
+                        "versionName" to info.versionName,
+                        "versionCode" to if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                            info.longVersionCode
+                        } else {
+                            info.versionCode.toLong()
+                        },
+                        "supportedAbis" to Build.SUPPORTED_ABIS.toList(),
+                        "updateCacheDir" to root.absolutePath,
+                    ))
+                }
+                "canRequestPackageInstalls" -> result.success(canInstallUpdates())
+                "openInstallPermissionSettings" -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        startActivity(Intent(
+                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            Uri.fromParts("package", packageName, null),
+                        ))
+                    }
+                    result.success(null)
+                }
+                "installApk" -> {
+                    if (!canInstallUpdates()) {
+                        result.error("install_permission", "请先允许此应用安装未知来源应用。", null)
+                        return
+                    }
+                    val path = call.argument<String>("filePath")
+                        ?: throw IllegalArgumentException("Missing APK path")
+                    val root = File(cacheDir.canonicalFile, "app_updates")
+                    val apk = File(path).canonicalFile
+                    if (root.canonicalFile != root ||
+                        !apk.path.startsWith(root.path + File.separator) ||
+                        !apk.name.endsWith(".apk", ignoreCase = true) || !apk.isFile) {
+                        result.error("invalid_apk_path", "安装包必须是更新缓存目录内的 APK 文件。", null)
+                        return
+                    }
+                    val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", apk)
+                    startActivity(Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, "application/vnd.android.package-archive")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                    })
+                    result.success(null)
+                }
+                "openExternalUrl" -> {
+                    val raw = call.argument<String>("url").orEmpty()
+                    val url = Uri.parse(raw)
+                    if ((url.scheme != "https" && url.scheme != "http") || url.host.isNullOrBlank()) {
+                        result.error("invalid_url", "仅支持 HTTP 或 HTTPS 下载页面。", null)
+                        return
+                    }
+                    startActivity(Intent(Intent.ACTION_VIEW, url).addCategory(Intent.CATEGORY_BROWSABLE))
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        } catch (_: Exception) {
+            result.error("update_action_failed", "无法完成系统更新操作，请重试。", null)
+        }
+    }
+
+    private fun canInstallUpdates(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()
 
     private fun onFormulaMethod(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {

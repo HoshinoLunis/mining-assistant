@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app/providers.dart';
 import '../app/theme.dart';
+import 'about_page.dart';
 
 /// Single-selection control for calculator modes with short or wrapped labels.
 class ModeSegmentedSelector<T> extends StatelessWidget {
@@ -44,29 +45,73 @@ class ModeSegmentedSelector<T> extends StatelessWidget {
 
 AppBar miningBrandBar({List<Widget>? actions}) => AppBar(
   automaticallyImplyLeading: false,
-  title: Row(
-    children: [
-      ClipRRect(
-        borderRadius: BorderRadius.circular(11),
-        child: Image.asset(
-          'assets/branding/mining-logo.png',
-          width: 36,
-          height: 36,
-          cacheWidth: 108,
-          fit: BoxFit.cover,
-          excludeFromSemantics: true,
-        ),
-      ),
-      const SizedBox(width: 11),
-      const Flexible(child: Text('选矿计算助手')),
-    ],
-  ),
+  title: const _MiningBrandLink(),
   actions: [
     ...?actions,
     const ThemeModeToggleButton(),
     const SizedBox(width: 6),
   ],
 );
+
+class _MiningBrandLink extends ConsumerWidget {
+  const _MiningBrandLink();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final controller = ref.watch(appUpdateControllerProvider);
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        final updateAvailable = controller.hasUnignoredUpdate;
+        void open() => openAboutPage(context);
+        return Semantics(
+          label: '关于与检查更新',
+          value: updateAvailable ? '有新版本' : null,
+          button: true,
+          excludeSemantics: true,
+          onTap: open,
+          child: InkWell(
+            key: const ValueKey('mining-brand-about'),
+            borderRadius: BorderRadius.circular(12),
+            onTap: open,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 11,
+                children: [
+                  Badge(
+                    key: const ValueKey('mining-update-badge'),
+                    isLabelVisible: updateAvailable,
+                    backgroundColor: Theme.of(context).colorScheme.error,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(11),
+                      child: Image.asset(
+                        miningLogoAsset,
+                        width: 36,
+                        height: 36,
+                        cacheWidth: 108,
+                        fit: BoxFit.cover,
+                        excludeFromSemantics: true,
+                      ),
+                    ),
+                  ),
+                  const Flexible(
+                    child: Text(
+                      '选矿计算助手',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
 
 class ThemeModeToggleButton extends ConsumerWidget {
   const ThemeModeToggleButton({super.key});

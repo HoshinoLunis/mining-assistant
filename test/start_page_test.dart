@@ -2,9 +2,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mining_assistant/app/app.dart';
+import 'package:mining_assistant/app/app_version.dart';
 import 'package:mining_assistant/app/providers.dart';
 import 'package:mining_assistant/application/record_repository.dart';
 import 'package:mining_assistant/application/tool_activity.dart';
+import 'package:mining_assistant/presentation/about_page.dart';
 import 'package:mining_assistant/presentation/category_page.dart';
 import 'package:mining_assistant/presentation/mining_widgets.dart';
 import 'package:mining_assistant/presentation/start_page.dart';
@@ -13,9 +15,7 @@ import 'package:mining_core/mining_core.dart';
 
 void main() {
   for (final coldStart in [true, false]) {
-    testWidgets('工作台版本脚标在${coldStart ? '冷启动' : '常规'}状态连续五击打开致谢', (
-      tester,
-    ) async {
+    testWidgets('工作台版本脚标在${coldStart ? '冷启动' : '常规'}状态单击打开关于页', (tester) async {
       final activity = coldStart
           ? const ToolActivity.empty()
           : ToolActivity.fromEntries({
@@ -34,8 +34,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      final version = find.byKey(const ValueKey('app-version-easter-egg'));
-      final dialog = find.byKey(const ValueKey('about-credits-dialog'));
+      final version = find.byKey(const ValueKey('app-version-about'));
       final scroll = find.descendant(
         of: find.byType(StartPage),
         matching: find.byWidgetPredicate(
@@ -45,45 +44,17 @@ void main() {
         ),
       );
       await tester.scrollUntilVisible(version, 250, scrollable: scroll);
-      expect(appDisplayVersion, 'v0.7.0');
+      expect(appDisplayVersion, 'v0.7.1');
       expect(
-        find.descendant(of: version, matching: find.text('v0.7.0')),
+        find.descendant(of: version, matching: find.text(appDisplayVersion)),
         findsOneWidget,
       );
-      for (var i = 0; i < 4; i++) {
-        await tester.tap(version);
-        await tester.pump(const Duration(milliseconds: 100));
-        expect(dialog, findsNothing);
-      }
-      await tester.pump(const Duration(milliseconds: 1501));
-      for (var i = 0; i < 4; i++) {
-        await tester.tap(version);
-        await tester.pump(const Duration(milliseconds: 100));
-        expect(dialog, findsNothing);
-      }
       await tester.tap(version);
       await tester.pumpAndSettle();
-      expect(dialog, findsOneWidget);
-      for (final text in [
-        '关于与版权致谢',
-        '选矿计算助手（mining_assistant）',
-        'v0.7.0 · 纯离线本地运行（零网络依赖，全量数据仅保存在本机）',
-        '项目发起与设计',
-        '梅零落',
-        'AI 联合研发协作',
-        'Gemini、DeepSeek、GPT',
-      ]) {
-        expect(
-          find.descendant(of: dialog, matching: find.text(text)),
-          findsOneWidget,
-        );
-      }
-      await tester.tap(find.text('关闭'));
+      expect(find.byType(AboutPage), findsOneWidget);
+      await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
-      expect(dialog, findsNothing);
-      await tester.tap(version);
-      await tester.pumpAndSettle();
-      expect(dialog, findsNothing);
+      expect(find.byType(AboutPage), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     });
   }

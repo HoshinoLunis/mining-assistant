@@ -1,16 +1,14 @@
-import 'dart:async';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mining_core/mining_core.dart';
 
+import '../app/app_version.dart';
 import '../app/providers.dart';
 import '../app/theme.dart';
 import '../application/custom_formula_snapshot.dart';
+import 'about_page.dart';
 import 'mining_widgets.dart';
 import 'tool_directory.dart';
-
-const appDisplayVersion = 'v0.7.0';
 
 class StartPage extends ConsumerStatefulWidget {
   const StartPage({
@@ -30,74 +28,11 @@ class StartPage extends ConsumerStatefulWidget {
 
 class _StartPageState extends ConsumerState<StartPage> {
   final _search = TextEditingController();
-  Timer? _versionTapTimeout;
-  var _versionTaps = 0;
 
   @override
   void dispose() {
-    _versionTapTimeout?.cancel();
     _search.dispose();
     super.dispose();
-  }
-
-  void _tapVersion() {
-    _versionTapTimeout?.cancel();
-    if (++_versionTaps < 5) {
-      _versionTapTimeout = Timer(const Duration(milliseconds: 1500), () {
-        _versionTaps = 0;
-      });
-      return;
-    }
-    _versionTaps = 0;
-    unawaited(
-      showDialog<void>(
-        context: context,
-        builder: (context) {
-          final theme = Theme.of(context);
-          final secondary = theme.colorScheme.onSurfaceVariant;
-          final groupStyle = theme.textTheme.labelMedium?.copyWith(
-            color: secondary,
-          );
-          final creditStyle = theme.textTheme.titleSmall?.copyWith(
-            fontWeight: FontWeight.w600,
-          );
-          return AlertDialog(
-            key: const ValueKey('about-credits-dialog'),
-            title: const Text('关于与版权致谢'),
-            scrollable: true,
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '选矿计算助手（mining_assistant）',
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  '$appDisplayVersion · 纯离线本地运行（零网络依赖，全量数据仅保存在本机）',
-                  style: theme.textTheme.bodySmall?.copyWith(color: secondary),
-                ),
-                const SizedBox(height: 16),
-                Text('项目发起与设计', style: groupStyle),
-                Text('梅零落', style: creditStyle),
-                const SizedBox(height: 12),
-                Text('AI 联合研发协作', style: groupStyle),
-                Text('Gemini、DeepSeek、GPT', style: creditStyle),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: const Text('关闭'),
-              ),
-            ],
-          );
-        },
-      ),
-    );
   }
 
   @override
@@ -260,10 +195,10 @@ class _StartPageState extends ConsumerState<StartPage> {
             ],
             const SizedBox(height: 18),
             Center(
-              child: GestureDetector(
-                key: const ValueKey('app-version-easter-egg'),
-                behavior: HitTestBehavior.opaque,
-                onTap: _tapVersion,
+              child: InkWell(
+                key: const ValueKey('app-version-about'),
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => openAboutPage(context),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 16,

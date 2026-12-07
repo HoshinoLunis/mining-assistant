@@ -7,6 +7,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mining_core/mining_core.dart';
 
 import '../application/app_preferences.dart';
+import '../application/app_update_controller.dart';
+import '../application/app_update_platform.dart';
+import '../application/app_update_service.dart';
 import '../application/calculator_precision.dart';
 import '../application/custom_formula_repository.dart';
 import '../application/formula_file_service.dart';
@@ -14,7 +17,22 @@ import '../application/record_repository.dart';
 import '../application/tool_activity.dart';
 import '../data/local/app_database.dart';
 
+import 'app_version.dart';
+
 part 'general_calculator_store.dart';
+
+final appUpdateControllerProvider = Provider<AppUpdateController>((ref) {
+  final records = ref.watch(recordRepositoryProvider);
+  final controller = AppUpdateController(
+    platform: const MethodChannelAppUpdatePlatform(),
+    service: AppUpdateService(manifestSources: [Uri.parse(updateManifestUrl)]),
+    preferences: records is AppPreferencesRepository
+        ? records as AppPreferencesRepository
+        : null,
+  );
+  ref.onDispose(controller.dispose);
+  return controller;
+});
 
 final generalCalculatorProvider =
     NotifierProvider<GeneralCalculatorStore, GeneralCalculatorState>(

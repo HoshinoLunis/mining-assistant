@@ -9,6 +9,7 @@ import '../application/custom_formula_snapshot.dart';
 import '../application/formula_file_service.dart';
 import '../application/formula_import_plan.dart';
 import '../application/record_repository.dart';
+import '../presentation/app_update_dialog.dart';
 import '../presentation/calculator_catalog.dart';
 import '../presentation/calculator_page.dart';
 import '../presentation/category_page.dart';
@@ -56,6 +57,7 @@ class _MiningNavigationState extends ConsumerState<_MiningNavigation> {
   late final FormulaFileService _formulaFiles;
   late final StreamSubscription<IncomingFormulaFile> _formulaImports;
   final _pendingImports = Queue<({IncomingFormulaFile? file, String? error})>();
+  Timer? _startupUpdateTimer;
   bool _importReady = false;
   bool _importBusy = false;
 
@@ -84,14 +86,30 @@ class _MiningNavigationState extends ConsumerState<_MiningNavigation> {
       onError: (Object error) => _queueExternalImport(error: _fileError(error)),
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(_consumeInitialImport());
+      if (!mounted) return;
+      unawaited(_consumeInitialImport());
+      unawaited(_scheduleStartupUpdate());
     });
   }
 
   @override
   void dispose() {
+    _startupUpdateTimer?.cancel();
     unawaited(_formulaImports.cancel());
     super.dispose();
+  }
+
+  Future<void> _scheduleStartupUpdate() async {
+    final controller = ref.read(appUpdateControllerProvider);
+    await controller.initialize();
+    if (!mounted || !controller.isSupported) return;
+    _startupUpdateTimer = Timer(const Duration(seconds: 2), () async {
+      final update = await controller.checkAutomatically();
+      if (!mounted || _importBusy || _pendingImports.isNotEmpty) return;
+      if (update != null) {
+        await showAppUpdateDialog(context, controller, update);
+      }
+    });
   }
 
   String _fileError(Object error) => switch (error) {

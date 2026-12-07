@@ -9,3 +9,7 @@ abstract interface class AppPreferencesRepository {
 
 /// Preference key for the persisted [ThemeMode] name.
 const themeModePreferenceKey = 'themeMode';
+
+const autoCheckUpdatesPreferenceKey = 'auto_check_updates';
+const lastUpdateCheckPreferenceKey = 'last_update_check_ms';
+const ignoredUpdateVersionPreferenceKey = 'ignored_update_version';
