@@ -55,6 +55,7 @@ class CalculatorInput {
     this.unit, {
     this.basis = InputBasis.none,
     this.hint,
+    this.allowGradeUnits = false,
   });
 
   final String id;
@@ -62,6 +63,7 @@ class CalculatorInput {
   final MiningUnit unit;
   final InputBasis basis;
   final String? hint;
+  final bool allowGradeUnits;
 }
 
 class Calculator {
@@ -224,7 +226,8 @@ final calculatorGroups = <String, List<Calculator>>{
           'grade',
           '干基品位',
           MiningUnit.percent,
-          basis: InputBasis.component,
+          basis: InputBasis.optionalComponent,
+          allowGradeUnits: true,
         ),
       ],
       (m) => calculateContainedMass(
@@ -236,7 +239,7 @@ final calculatorGroups = <String, List<Calculator>>{
       'metal_recovery',
       '单产品回收率',
       CalculatorType.recovery,
-      '按同一批次或计量周期填写质量和品位，并在顶部填写共同的目标组分。',
+      '按同一批次或计量周期填写质量和品位，目标组分可在选填区填写。',
       inputs: [
         CalculatorInput(
           'feedMass',
@@ -249,6 +252,7 @@ final calculatorGroups = <String, List<Calculator>>{
           '作业给矿品位',
           MiningUnit.percent,
           basis: InputBasis.sharedComponent,
+          allowGradeUnits: true,
         ),
         CalculatorInput(
           'productMass',
@@ -261,6 +265,7 @@ final calculatorGroups = <String, List<Calculator>>{
           '产品品位',
           MiningUnit.percent,
           basis: InputBasis.sharedComponent,
+          allowGradeUnits: true,
         ),
       ],
     ),
@@ -280,7 +285,7 @@ final calculatorGroups = <String, List<Calculator>>{
       'batch_test_balance',
       '批次试验指标汇总',
       CalculatorType.batchBalance,
-      '汇总各产品干重、品位与分配率，并反算原矿品位和所选精矿指标。',
+      '汇总各产品干重、品位与分配率，支持多组分及精矿/尾矿三态标记，反算原矿指标。',
       inputs: [CalculatorInput('uniformTare', '统一皮重', MiningUnit.gram)],
     ),
     const Calculator.tool(
@@ -294,18 +299,21 @@ final calculatorGroups = <String, List<Calculator>>{
           '给矿品位',
           MiningUnit.percent,
           basis: InputBasis.sharedComponent,
+          allowGradeUnits: true,
         ),
         CalculatorInput(
           'concentrateGrade',
           '精矿品位',
           MiningUnit.percent,
           basis: InputBasis.sharedComponent,
+          allowGradeUnits: true,
         ),
         CalculatorInput(
           'tailingsGrade',
           '尾矿品位',
           MiningUnit.percent,
           basis: InputBasis.sharedComponent,
+          allowGradeUnits: true,
         ),
         CalculatorInput('feedYieldToOriginal', '给矿对原矿产率', MiningUnit.percent),
       ],
@@ -322,12 +330,14 @@ final calculatorGroups = <String, List<Calculator>>{
           '给矿品位',
           MiningUnit.percent,
           basis: InputBasis.sharedComponent,
+          allowGradeUnits: true,
         ),
         CalculatorInput(
           'concentrateGrade',
           '精矿品位',
           MiningUnit.percent,
           basis: InputBasis.sharedComponent,
+          allowGradeUnits: true,
         ),
         CalculatorInput('recovery', '精矿回收率', MiningUnit.percent),
       ],
@@ -618,8 +628,9 @@ final _indexedInputPattern = RegExp(
   r'^(aperture|passing|mesh|effectiveAperture|apertureOverride|productMass|productGrade|selectedProduct)([0-9]+)$',
 );
 final _labRowPattern = RegExp(
-  r'^(streamDrySolids|streamFraction|batchName|batchMass|batchMainGrade|batchSubGrade|batchSelected|stageName|stageVolume)(\d+)$',
+  r'^(streamDrySolids|streamFraction|batchName|batchMass|batchMainGrade|batchSubGrade|batchSelected|batchRole|batchCompName|batchCompImpurity|stageName|stageVolume)(\d+)$',
 );
+final _batchGradeV2LabelPattern = RegExp(r'^batchGrade_p(\d+)_c(\d+)$');
 
 String recordedInputLabel(String id, Calculator? calculator) {
   for (final input in calculator?.inputs ?? const <CalculatorInput>[]) {
@@ -639,6 +650,10 @@ String recordedInputLabel(String id, Calculator? calculator) {
       _ => '产品 $index 计入分子',
     };
   }
+  final gradeV2 = _batchGradeV2LabelPattern.firstMatch(id);
+  if (gradeV2 != null) {
+    return '产品 ${gradeV2[1]} 组分 ${gradeV2[2]} 品位';
+  }
   final labRow = _labRowPattern.firstMatch(id);
   if (labRow != null) {
     final index = labRow[2];
@@ -649,6 +664,9 @@ String recordedInputLabel(String id, Calculator? calculator) {
       'batchMass' => '产品 $index 质量',
       'batchMainGrade' => '产品 $index 主元素品位',
       'batchSubGrade' => '产品 $index 副元素品位',
+      'batchRole' => '产品 $index 类别',
+      'batchCompName' => '组分 $index 名称',
+      'batchCompImpurity' => '组分 $index 杂质标记',
       'stageName' => '第 $index 段加药点',
       'stageVolume' => '第 $index 段溶液体积',
       _ => '产品 $index 计入精矿合并',
@@ -672,6 +690,7 @@ String recordedInputLabel(String id, Calculator? calculator) {
     'liquidSolidRatio' => '液固比',
     'mainComponent' => '主元素名称',
     'subComponent' => '副/杂质元素名称',
+    'batchCompCount' => '组分数量',
     'sourceMesh' => '筛网目数',
     'sourceApertureOverride' => '手动填写的筛孔尺寸',
     'sourceEffectiveAperture' => '实际采用的筛孔尺寸',

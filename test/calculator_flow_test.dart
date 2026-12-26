@@ -499,7 +499,11 @@ void main() {
             await _number(tester, input.key, input.value);
           }
           for (final field in components) {
-            if (title == '干基品位') await _tap(tester, '添加组分名称');
+            if (title == '干基品位' ||
+                title == '组分质量' ||
+                field == 'shared-component') {
+              await _tap(tester, '添加组分名称');
+            }
             await _write(tester, ValueKey(field), 'Cu');
           }
           expect(find.text(result), findsOneWidget, reason: title);
@@ -519,6 +523,7 @@ void main() {
     await _start(tester, records);
     await _tap(tester, '选矿指标');
     await _tap(tester, '单产品回收率');
+    await _tap(tester, '添加组分名称');
     final component = find.byKey(const ValueKey('shared-component'));
     expect(component, findsOneWidget);
     await _write(tester, const ValueKey('shared-component'), 'Cu');
@@ -551,6 +556,7 @@ void main() {
 
     await _nav(tester, 'categories');
     await _tap(tester, '全部产品基准回收率');
+    await _tap(tester, '添加组分名称');
     await _write(tester, const ValueKey('shared-component'), 'Cu');
     await _number(tester, 'productMass1', '25');
     await _number(tester, 'productGrade1', '5');
@@ -574,6 +580,7 @@ void main() {
     await _start(tester, records);
     await _tap(tester, '选矿指标');
     await _tap(tester, '产品加权品位');
+    await _tap(tester, '添加组分名称');
     await _write(tester, const ValueKey('shared-component'), 'Cu');
     await _number(tester, 'productMass1', '2');
     await _number(tester, 'productGrade1', '10');
@@ -591,6 +598,7 @@ void main() {
 
     await _nav(tester, 'categories');
     await _tap(tester, '三品位法');
+    await _tap(tester, '添加组分名称');
     await _write(tester, const ValueKey('shared-component'), 'Cu');
     await _number(tester, 'feedGrade', '4');
     await _number(tester, 'concentrateGrade', '10');

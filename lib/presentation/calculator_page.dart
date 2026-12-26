@@ -7,7 +7,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mining_core/mining_core.dart';
 
 import '../app/providers.dart';
+import '../application/batch_balance_snapshot.dart';
 import '../application/record_repository.dart';
+import 'batch_balance_table.dart';
+import 'batch_export_dialog.dart';
 import 'calculator_catalog.dart';
 import 'calculator_form_input.dart';
 import 'calculator_guides.dart';
@@ -59,6 +62,7 @@ class _CalculatorPageState extends ConsumerState<CalculatorPage> {
   final _resultAnchor = GlobalKey();
   final _guideController = ExpansibleController();
   final _optionalInputController = ExpansibleController();
+  final _componentInputController = ExpansibleController();
   final _sharedComponent = TextEditingController();
   final _memo = TextEditingController();
   final _sieves = <CalculatorSieveRow>[];
@@ -90,10 +94,12 @@ class _CalculatorPageState extends ConsumerState<CalculatorPage> {
   bool _saved = false;
   int? _savedRecordId;
   bool _updatingMemo = false;
+  bool _batchShowTable = false;
   _ClearedFormBackup? _pendingClearBackup;
 
   Calculator get _calculator => widget.calculator;
   bool get _isGrade => _calculator.id == 'component_grade';
+  bool get _isContainedMass => _calculator.id == 'contained_component_mass';
   CalculatorEntry get _gradeName => _inputs.singleWhere(
     (entry) => entry.spec.basis == InputBasis.optionalComponent,
   );
@@ -198,8 +204,12 @@ class _CalculatorPageState extends ConsumerState<CalculatorPage> {
       }
     }
     if (_sieves.isEmpty && _products.isEmpty) _addInitialRows();
-    if ((_isGrade && _gradeName.basisText!.text.isNotEmpty) ||
-        (_isThreeGrade && _entry('feedYieldToOriginal').hasInput) ||
+    if (((_isGrade || _isContainedMass) &&
+            _gradeName.basisText!.text.isNotEmpty) ||
+        (_hasSharedComponent && _sharedComponent.text.isNotEmpty)) {
+      _componentInputController.expand();
+    }
+    if ((_isThreeGrade && _entry('feedYieldToOriginal').hasInput) ||
         (_isDensityFlask && _entry('liquidDensity').hasInput) ||
         (_hasPhaseDensities &&
             (_entry('solidDensity').hasInput ||
@@ -217,7 +227,8 @@ class _CalculatorPageState extends ConsumerState<CalculatorPage> {
       _lab.addStream();
     }
     if (_isBatchBalance && _lab.products.isEmpty) {
-      _lab.addProduct(selected: true);
+      if (_lab.components.isEmpty) _lab.addComponent();
+      _lab.addProduct();
       _lab.addProduct();
     }
     if (_isDosageFromVolume && _lab.stages.isEmpty) {
@@ -248,6 +259,7 @@ class _CalculatorPageState extends ConsumerState<CalculatorPage> {
     _countTimer?.cancel();
     _guideController.dispose();
     _optionalInputController.dispose();
+    _componentInputController.dispose();
     _sharedComponent.dispose();
     _memo.dispose();
     _lab.dispose();
@@ -278,6 +290,9 @@ class _CalculatorPageState extends ConsumerState<CalculatorPage> {
       _runLiveEvaluation(recordUsage: true, immediateCount: countImmediately);
     });
   }
+
+  void _setBatchShowTable(bool value) =>
+      setState(() => _batchShowTable = value);
 
   void _removeRow(VoidCallback remove, VoidCallback disposeRow) {
     FocusScope.of(context).unfocus();
@@ -409,6 +424,7 @@ class _CalculatorPageState extends ConsumerState<CalculatorPage> {
       }
     });
     _optionalInputController.collapse();
+    _componentInputController.collapse();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       for (final row in previousSieves) {
         row.dispose();
@@ -726,200 +742,207 @@ class _CalculatorPageState extends ConsumerState<CalculatorPage> {
         ),
         body: SafeArea(
           bottom: false,
-          child: Column(
-            children: [
-              // Pinned Live Result Dock
-              Builder(
-                builder: (context) {
-                  final isKeyboardOpen =
-                      widget.keyboardOpen ||
-                      KeyboardVisibilityScope.isOpenOf(context);
-                  return Padding(
-                    padding: EdgeInsets.fromLTRB(
-                      16,
-                      4,
-                      16,
-                      isKeyboardOpen ? 6 : 10,
-                    ),
-                    child: Center(
-                      heightFactor: 1,
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 680),
-                        child: _CalculatorResultDock(
-                          resultAnchor: _resultAnchor,
-                          calculator: _calculator,
-                          calculated: calculated,
-                          snapshot: snapshot,
-                          resultOverrides: _resultOverrides,
-                          places: places,
-                          isGrade: _isGrade,
-                          error: _error,
-                          saving: _saving,
-                          compact: isKeyboardOpen,
-                          onPrecisionChanged: _setPrecision,
-                          onUnitChanged: _setResultUnit,
-                          onFillExample:
-                              !_saving &&
-                                  guide?.example != null &&
-                                  !_hasExampleInputs
-                              ? () => _fillExample(guide!.example!)
-                              : null,
-                          onShowSteps: () {
-                            if (calculated == null || snapshot == null) return;
-                            _showCalculationStepsSheet(
-                              context,
-                              calculator: _calculator,
-                              calculated: calculated,
-                              snapshot: snapshot,
-                              resultOverrides: _resultOverrides,
-                              places: places,
-                            );
-                          },
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-              if (_isBatchBalance && _lab.products.length > 3)
-                Expanded(child: _batchForm(intro, footer))
-              else
-                Expanded(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(16, 2, 16, 28),
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 680),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            ...intro,
-                            if (_isRecovery) ..._recoveryFields(),
-                            if (_isConversion) ..._conversionFields(),
-                            if (_isSlurry && !_isSlurryMixing) ...[
-                              _slurryModeField(),
-                              const SizedBox(height: 12),
-                            ],
-                            if (_isDensityFlask) ...[
-                              _flaskModeField(),
-                              const SizedBox(height: 12),
-                            ],
-                            if (_isRapidSieve) ...[
-                              _rapidSieveModeField(),
-                              if (_rapidSieveMode == RapidSieveMode.fromVolume)
-                                const Padding(
-                                  padding: EdgeInsets.only(top: 6),
-                                  child: Text('按清水密度 1 g/mL 推算满水壶重。'),
-                                ),
-                              const SizedBox(height: 12),
-                            ],
-                            if (_isYieldGradeRecovery) ...[
-                              _solveTargetField(),
-                              const SizedBox(height: 12),
-                            ],
-                            if (_hasSharedComponent) ...[
-                              TextField(
-                                key: const ValueKey('shared-component'),
-                                controller: _sharedComponent,
-                                enabled: !_saving,
-                                textInputAction: TextInputAction.next,
-                                decoration: calculatorFieldDecoration(
-                                  context,
-                                  '目标组分',
-                                  hint: '例如 Cu',
-                                ),
-                                onChanged: (_) => _edit(),
+          child: _isBatchBalance
+              ? _buildBatchBody(
+                  context,
+                  calculated: calculated,
+                  snapshot: snapshot,
+                  places: places,
+                  guide: guide,
+                  intro: intro,
+                  footer: footer,
+                )
+              : MediaQuery.sizeOf(context).width >= 840
+              ? _buildStandardDesktopBody(
+                  context,
+                  calculated: calculated,
+                  snapshot: snapshot,
+                  places: places,
+                  guide: guide,
+                  intro: intro,
+                  footer: footer,
+                  visibleInputs: visibleInputs,
+                )
+              : Column(
+                  children: [
+                    // Pinned Live Result Dock
+                    Builder(
+                      builder: (context) {
+                        final isKeyboardOpen =
+                            widget.keyboardOpen ||
+                            KeyboardVisibilityScope.isOpenOf(context);
+                        return Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            16,
+                            4,
+                            16,
+                            isKeyboardOpen ? 6 : 10,
+                          ),
+                          child: Center(
+                            heightFactor: 1,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 680),
+                              child: _CalculatorResultDock(
+                                resultAnchor: _resultAnchor,
+                                calculator: _calculator,
+                                calculated: calculated,
+                                snapshot: snapshot,
+                                resultOverrides: _resultOverrides,
+                                places: places,
+                                isGrade: _isGrade,
+                                error: _error,
+                                saving: _saving,
+                                compact: isKeyboardOpen,
+                                onPrecisionChanged: _setPrecision,
+                                onUnitChanged: _setResultUnit,
+                                onFillExample:
+                                    !_saving &&
+                                        guide?.example != null &&
+                                        !_hasExampleInputs
+                                    ? () => _fillExample(guide!.example!)
+                                    : null,
+                                onShowSteps: () {
+                                  if (calculated == null || snapshot == null) {
+                                    return;
+                                  }
+                                  _showCalculationStepsSheet(
+                                    context,
+                                    calculator: _calculator,
+                                    calculated: calculated,
+                                    snapshot: snapshot,
+                                    resultOverrides: _resultOverrides,
+                                    places: places,
+                                  );
+                                },
                               ),
-                              const SizedBox(height: 12),
-                            ],
-                            if (visibleInputs.isNotEmpty) ...[
-                              MiningSurface(
-                                child: Padding(
-                                  padding: const EdgeInsets.all(14),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    spacing: 12,
-                                    children: [
-                                      for (final entry in visibleInputs)
-                                        _inputField(
-                                          entry,
-                                          label: _inputLabel(entry.spec.id),
-                                          onDone:
-                                              !_isDx &&
-                                                  !_usesRatio &&
-                                                  !_isDosageFromVolume &&
-                                                  entry == visibleInputs.last &&
-                                                  !_optionalInputController
-                                                      .isExpanded
-                                              ? _calculate
-                                              : null,
-                                        ),
-                                    ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                    Expanded(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(16, 2, 16, 28),
+                        child: Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 680),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                ...intro,
+                                if (_isRecovery) ..._recoveryFields(),
+                                if (_isConversion) ..._conversionFields(),
+                                if (_isSlurry && !_isSlurryMixing) ...[
+                                  _slurryModeField(),
+                                  const SizedBox(height: 12),
+                                ],
+                                if (_isDensityFlask) ...[
+                                  _flaskModeField(),
+                                  const SizedBox(height: 12),
+                                ],
+                                if (_isRapidSieve) ...[
+                                  _rapidSieveModeField(),
+                                  if (_rapidSieveMode ==
+                                      RapidSieveMode.fromVolume)
+                                    const Padding(
+                                      padding: EdgeInsets.only(top: 6),
+                                      child: Text('按清水密度 1 g/mL 推算满水壶重。'),
+                                    ),
+                                  const SizedBox(height: 12),
+                                ],
+                                if (_isYieldGradeRecovery) ...[
+                                  _solveTargetField(),
+                                  const SizedBox(height: 12),
+                                ],
+                                if (_hasSharedComponent) ...[
+                                  _optionalSharedComponent(),
+                                  const SizedBox(height: 12),
+                                ],
+                                if (visibleInputs.isNotEmpty) ...[
+                                  MiningSurface(
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(14),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        spacing: 12,
+                                        children: [
+                                          for (final entry in visibleInputs)
+                                            _inputField(
+                                              entry,
+                                              label: _inputLabel(entry.spec.id),
+                                              onDone:
+                                                  !_isDx &&
+                                                      !_usesRatio &&
+                                                      !_isDosageFromVolume &&
+                                                      entry ==
+                                                          visibleInputs.last &&
+                                                      !_optionalInputController
+                                                          .isExpanded &&
+                                                      !_componentInputController
+                                                          .isExpanded
+                                                  ? _calculate
+                                                  : null,
+                                            ),
+                                        ],
+                                      ),
+                                    ),
                                   ),
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-                            ],
-                            if (_isThreeGrade) ...[
-                              _feedYieldField(),
-                              const SizedBox(height: 12),
-                            ],
-                            if (_isDosageFromVolume) ..._reagentStageFields(),
-                            if (_usesRatio) ...[
-                              _liquidSolidRatioField(),
-                              const SizedBox(height: 12),
-                            ],
-                            if (_isSlurryMixing) ..._streamFields(),
-                            if (_hasPhaseDensities) ...[
-                              _phaseDensityFields(),
-                              const SizedBox(height: 12),
-                            ],
-                            if (_isDensityFlask) ...[
-                              _optionalInput(
-                                '自定义液体密度',
-                                _inputField(
-                                  _entry('liquidDensity'),
-                                  onDone: _calculate,
-                                ),
-                                activeSummary: _entrySummary(
-                                  _entry('liquidDensity'),
-                                ),
-                                clearKey: const ValueKey(
-                                  'clear-optional-liquidDensity',
-                                ),
-                                onClear: () => _edit(
-                                  () => _entry('liquidDensity').reset(),
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-                            ],
-                            if (_isGrade) ...[
-                              _optionalGradeName(),
-                              const SizedBox(height: 12),
-                            ],
-                            if (_hasProductRows) ..._productFields(),
-                            if (_isDx) ...[
-                              _targetPassingPresets(),
-                              const SizedBox(height: 12),
-                              ..._sieveFields(),
-                            ],
-                            if (_isBatchBalance) ...[
-                              ..._batchHeader(),
-                              for (final (index, row) in _lab.products.indexed)
-                                _batchProduct(row, index),
-                              _labAddButton('添加产品', () => _lab.addProduct()),
-                              const SizedBox(height: 12),
-                            ],
-                            ...footer,
-                          ],
+                                  const SizedBox(height: 12),
+                                ],
+                                if (_isThreeGrade) ...[
+                                  _feedYieldField(),
+                                  const SizedBox(height: 12),
+                                ],
+                                if (_isDosageFromVolume)
+                                  ..._reagentStageFields(),
+                                if (_usesRatio) ...[
+                                  _liquidSolidRatioField(),
+                                  const SizedBox(height: 12),
+                                ],
+                                if (_isSlurryMixing) ..._streamFields(),
+                                if (_hasPhaseDensities) ...[
+                                  _phaseDensityFields(),
+                                  const SizedBox(height: 12),
+                                ],
+                                if (_isDensityFlask) ...[
+                                  _optionalInput(
+                                    '自定义液体密度',
+                                    _inputField(
+                                      _entry('liquidDensity'),
+                                      onDone: _calculate,
+                                    ),
+                                    activeSummary: _entrySummary(
+                                      _entry('liquidDensity'),
+                                    ),
+                                    clearKey: const ValueKey(
+                                      'clear-optional-liquidDensity',
+                                    ),
+                                    onClear: () => _edit(
+                                      () => _entry('liquidDensity').reset(),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
+                                ],
+                                if (_isGrade || _isContainedMass) ...[
+                                  _optionalGradeName(),
+                                  const SizedBox(height: 12),
+                                ],
+                                if (_hasProductRows) ..._productFields(),
+                                if (_isDx) ...[
+                                  _targetPassingPresets(),
+                                  const SizedBox(height: 12),
+                                  ..._sieveFields(),
+                                ],
+                                ...footer,
+                              ],
+                            ),
+                          ),
                         ),
                       ),
                     ),
-                  ),
+                  ],
                 ),
-            ],
-          ),
         ),
         bottomNavigationBar: calculated != null && snapshot != null
             ? CalculatorBottomActions(
@@ -943,6 +966,226 @@ class _CalculatorPageState extends ConsumerState<CalculatorPage> {
         : KeyboardVisibilityScope(child: page);
   }
 
+  Widget _buildStandardDesktopBody(
+    BuildContext context, {
+    required _Calculated? calculated,
+    required CalculationSnapshot? snapshot,
+    required int places,
+    required CalculatorGuide? guide,
+    required List<Widget> intro,
+    required List<Widget> footer,
+    required List<CalculatorEntry> visibleInputs,
+  }) {
+    final steps = calculated != null && snapshot != null
+        ? _formatResultSteps(
+            calculator: _calculator,
+            calculated: calculated,
+            snapshot: snapshot,
+            resultOverrides: _resultOverrides,
+            places: places,
+          )
+        : const <String>[];
+    final colors = Theme.of(context).colorScheme;
+    return Row(
+      key: const ValueKey('calculator-desktop-split'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          flex: 5,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: _standardInputChildren(
+                intro: intro,
+                visibleInputs: visibleInputs,
+              ),
+            ),
+          ),
+        ),
+        const VerticalDivider(width: 1),
+        Expanded(
+          flex: 5,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _CalculatorResultDock(
+                  resultAnchor: _resultAnchor,
+                  calculator: _calculator,
+                  calculated: calculated,
+                  snapshot: snapshot,
+                  resultOverrides: _resultOverrides,
+                  places: places,
+                  isGrade: _isGrade,
+                  error: _error,
+                  saving: _saving,
+                  compact: false,
+                  expanded: true,
+                  onPrecisionChanged: _setPrecision,
+                  onUnitChanged: _setResultUnit,
+                  onFillExample:
+                      !_saving && guide?.example != null && !_hasExampleInputs
+                      ? () => _fillExample(guide!.example!)
+                      : null,
+                  onShowSteps: () {},
+                ),
+                if (steps.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  MiningSurface(
+                    key: const ValueKey('desktop-live-steps'),
+                    color: colors.surfaceContainerLow,
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(
+                                Icons.functions_rounded,
+                                size: 18,
+                                color: colors.primary,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                '实时计算推导',
+                                style: Theme.of(context).textTheme.titleSmall
+                                    ?.copyWith(fontWeight: FontWeight.w700),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          for (final (index, step) in steps.indexed)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 6),
+                              child: Material(
+                                color: colors.surface,
+                                borderRadius: BorderRadius.circular(12),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 8,
+                                  ),
+                                  child: SelectableText(
+                                    '${index + 1}. $step',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodyMedium
+                                        ?.copyWith(
+                                          fontFeatures: const [
+                                            FontFeature.tabularFigures(),
+                                          ],
+                                        ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+                if (footer.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  ...footer,
+                ],
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  List<Widget> _standardInputChildren({
+    required List<Widget> intro,
+    required List<CalculatorEntry> visibleInputs,
+  }) => [
+    ...intro,
+    if (_isRecovery) ..._recoveryFields(),
+    if (_isConversion) ..._conversionFields(),
+    if (_isSlurry && !_isSlurryMixing) ...[
+      _slurryModeField(),
+      const SizedBox(height: 12),
+    ],
+    if (_isDensityFlask) ...[_flaskModeField(), const SizedBox(height: 12)],
+    if (_isRapidSieve) ...[
+      _rapidSieveModeField(),
+      if (_rapidSieveMode == RapidSieveMode.fromVolume)
+        const Padding(
+          padding: EdgeInsets.only(top: 6),
+          child: Text('按清水密度 1 g/mL 推算满水壶重。'),
+        ),
+      const SizedBox(height: 12),
+    ],
+    if (_isYieldGradeRecovery) ...[
+      _solveTargetField(),
+      const SizedBox(height: 12),
+    ],
+    if (_hasSharedComponent) ...[
+      _optionalSharedComponent(),
+      const SizedBox(height: 12),
+    ],
+    if (visibleInputs.isNotEmpty) ...[
+      MiningSurface(
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 12,
+            children: [
+              for (final entry in visibleInputs)
+                _inputField(
+                  entry,
+                  label: _inputLabel(entry.spec.id),
+                  onDone:
+                      !_isDx &&
+                          !_usesRatio &&
+                          !_isDosageFromVolume &&
+                          entry == visibleInputs.last &&
+                          !_optionalInputController.isExpanded &&
+                          !_componentInputController.isExpanded
+                      ? _calculate
+                      : null,
+                ),
+            ],
+          ),
+        ),
+      ),
+      const SizedBox(height: 12),
+    ],
+    if (_isThreeGrade) ...[_feedYieldField(), const SizedBox(height: 12)],
+    if (_isDosageFromVolume) ..._reagentStageFields(),
+    if (_usesRatio) ...[_liquidSolidRatioField(), const SizedBox(height: 12)],
+    if (_isSlurryMixing) ..._streamFields(),
+    if (_hasPhaseDensities) ...[
+      _phaseDensityFields(),
+      const SizedBox(height: 12),
+    ],
+    if (_isDensityFlask) ...[
+      _optionalInput(
+        '自定义液体密度',
+        _inputField(_entry('liquidDensity'), onDone: _calculate),
+        activeSummary: _entrySummary(_entry('liquidDensity')),
+        clearKey: const ValueKey('clear-optional-liquidDensity'),
+        onClear: () => _edit(() => _entry('liquidDensity').reset()),
+      ),
+      const SizedBox(height: 12),
+    ],
+    if (_isGrade || _isContainedMass) ...[
+      _optionalGradeName(),
+      const SizedBox(height: 12),
+    ],
+    if (_hasProductRows) ..._productFields(),
+    if (_isDx) ...[
+      _targetPassingPresets(),
+      const SizedBox(height: 12),
+      ..._sieveFields(),
+    ],
+  ];
+
   String? _entrySummary(CalculatorEntry entry) {
     final raw = entry.number.text.trim();
     if (raw.isEmpty) return null;
@@ -952,11 +1195,12 @@ class _CalculatorPageState extends ConsumerState<CalculatorPage> {
   Widget _optionalInput(
     String title,
     Widget child, {
+    ExpansibleController? controller,
     String? activeSummary,
     VoidCallback? onClear,
     Key? clearKey,
   }) => _OptionalSectionTile(
-    controller: _optionalInputController,
+    controller: controller ?? _optionalInputController,
     onExpansionChanged: (_) => setState(() {}),
     activeSummary: activeSummary,
     onClear: onClear,
@@ -977,12 +1221,32 @@ class _CalculatorPageState extends ConsumerState<CalculatorPage> {
     child: child,
   );
 
-  Widget _optionalGradeName() {
-    final name = _gradeName.basisText!.text.trim();
+  Widget _optionalSharedComponent() {
+    final name = _sharedComponent.text.trim();
     return _optionalInput(
       '添加组分名称',
       TextField(
-        key: const ValueKey('basis-componentMass'),
+        key: const ValueKey('shared-component'),
+        controller: _sharedComponent,
+        enabled: !_saving,
+        textInputAction: TextInputAction.next,
+        decoration: calculatorFieldDecoration(context, '组分名称', hint: '例如 Cu'),
+        onChanged: (_) => _edit(),
+      ),
+      controller: _componentInputController,
+      activeSummary: name.isEmpty ? null : '已设 $name',
+      clearKey: const ValueKey('clear-optional-sharedComponent'),
+      onClear: () => _edit(() => _sharedComponent.clear()),
+    );
+  }
+
+  Widget _optionalGradeName() {
+    final name = _gradeName.basisText!.text.trim();
+    final key = _isContainedMass ? 'basis-grade' : 'basis-componentMass';
+    return _optionalInput(
+      '添加组分名称',
+      TextField(
+        key: ValueKey(key),
         controller: _gradeName.basisText,
         enabled: !_saving,
         textInputAction: TextInputAction.done,
@@ -990,6 +1254,7 @@ class _CalculatorPageState extends ConsumerState<CalculatorPage> {
         decoration: calculatorFieldDecoration(context, '组分名称', hint: '例如 Cu'),
         onChanged: (_) => _edit(),
       ),
+      controller: _componentInputController,
       activeSummary: name.isEmpty ? null : '已设 $name',
       clearKey: const ValueKey('clear-optional-componentName'),
       onClear: () => _edit(() => _gradeName.basisText!.clear()),
@@ -1000,6 +1265,7 @@ class _CalculatorPageState extends ConsumerState<CalculatorPage> {
     CalculatorEntry entry, {
     String? label,
     String unitLabel = '单位',
+    bool? allowGradeUnits,
     VoidCallback? onDone,
   }) => CalculatorInputField(
     key: ValueKey(entry.spec.id),
@@ -1007,6 +1273,7 @@ class _CalculatorPageState extends ConsumerState<CalculatorPage> {
     enabled: !_saving,
     label: label,
     unitLabel: unitLabel,
+    allowGradeUnits: allowGradeUnits,
     onChanged: _edit,
     onDone: onDone,
   );
@@ -1140,6 +1407,7 @@ class _CalculatorPageState extends ConsumerState<CalculatorPage> {
             _conversionSource,
             unitLabel: '原单位',
             label: meshTarget ? '实测筛孔尺寸' : null,
+            allowGradeUnits: kind == QuantityKind.massFraction,
             onDone: hasReferenceInput ? null : _calculate,
           ),
         const SizedBox(height: 12),
@@ -1167,7 +1435,11 @@ class _CalculatorPageState extends ConsumerState<CalculatorPage> {
                 child: CalculatorDropdown<MiningUnit>(
                   label: '目标单位',
                   value: targetUnit,
-                  values: calculatorUnits(kind),
+                  values: calculatorUnits(
+                    kind,
+                    includeGradeGramsPerTonne:
+                        kind == QuantityKind.massFraction,
+                  ),
                   display: (unit) => unit.symbol,
                   enabled: !_saving,
                   hint: '请选择',
@@ -1281,8 +1553,10 @@ class _CalculatorPageState extends ConsumerState<CalculatorPage> {
     ],
     labAlternateMode: _lab.alternateMode,
     labRatio: _lab.ratio.text,
-    labMainComponent: _lab.mainComponent.text,
-    labSubComponent: _lab.subComponent.text,
+    labComponents: [
+      for (final comp in _lab.components)
+        (id: comp.id, name: comp.name.text, isImpurity: comp.isImpurity),
+    ],
     labStreams: [
       for (final row in _lab.streams)
         (
@@ -1298,11 +1572,11 @@ class _CalculatorPageState extends ConsumerState<CalculatorPage> {
           name: row.name.text,
           massRaw: row.mass.number.text,
           massUnit: row.mass.unit,
-          mainGradeRaw: row.mainGrade.number.text,
-          mainGradeUnit: row.mainGrade.unit,
-          subGradeRaw: row.subGrade.number.text,
-          subGradeUnit: row.subGrade.unit,
-          selected: row.selected,
+          role: row.role,
+          grades: {
+            for (final entry in row.grades.entries)
+              entry.key: (raw: entry.value.number.text, unit: entry.value.unit),
+          },
         ),
     ],
     labStages: [
@@ -1320,6 +1594,7 @@ class _CalculatorPageState extends ConsumerState<CalculatorPage> {
     saved: _saved,
     savedRecordId: _savedRecordId,
     optionalExpanded: _optionalInputController.isExpanded,
+    componentExpanded: _componentInputController.isExpanded,
   );
 
   void _restoreFormBackup(_ClearedFormBackup backup) {
@@ -1368,8 +1643,13 @@ class _CalculatorPageState extends ConsumerState<CalculatorPage> {
       _lab.reset();
       _lab.alternateMode = backup.labAlternateMode;
       _lab.ratio.text = backup.labRatio;
-      _lab.mainComponent.text = backup.labMainComponent;
-      _lab.subComponent.text = backup.labSubComponent;
+      for (final saved in backup.labComponents) {
+        _lab.addComponent(
+          id: saved.id,
+          name: saved.name,
+          isImpurity: saved.isImpurity,
+        );
+      }
       for (final saved in backup.labStreams) {
         final row = _lab.addStream();
         row.mass.number.text = saved.massRaw;
@@ -1378,14 +1658,15 @@ class _CalculatorPageState extends ConsumerState<CalculatorPage> {
         row.concentration.unit = saved.fractionUnit;
       }
       for (final saved in backup.labProducts) {
-        final row = _lab.addProduct(selected: saved.selected);
+        final row = _lab.addProduct(role: saved.role);
         row.name.text = saved.name;
         row.mass.number.text = saved.massRaw;
         row.mass.unit = saved.massUnit;
-        row.mainGrade.number.text = saved.mainGradeRaw;
-        row.mainGrade.unit = saved.mainGradeUnit;
-        row.subGrade.number.text = saved.subGradeRaw;
-        row.subGrade.unit = saved.subGradeUnit;
+        for (final entry in saved.grades.entries) {
+          final grade = row.ensureGrade(entry.key);
+          grade.number.text = entry.value.raw;
+          grade.unit = entry.value.unit;
+        }
       }
       for (final saved in backup.labStages) {
         final row = _lab.addStage();
@@ -1418,6 +1699,11 @@ class _CalculatorPageState extends ConsumerState<CalculatorPage> {
     } else {
       _optionalInputController.collapse();
     }
+    if (backup.componentExpanded) {
+      _componentInputController.expand();
+    } else {
+      _componentInputController.collapse();
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       for (final row in previousSieves) {
         row.dispose();
@@ -1441,8 +1727,7 @@ final class _ClearedFormBackup {
     required this.products,
     required this.labAlternateMode,
     required this.labRatio,
-    required this.labMainComponent,
-    required this.labSubComponent,
+    required this.labComponents,
     required this.labStreams,
     required this.labProducts,
     required this.labStages,
@@ -1451,6 +1736,7 @@ final class _ClearedFormBackup {
     required this.saved,
     required this.savedRecordId,
     required this.optionalExpanded,
+    required this.componentExpanded,
   });
 
   final Map<String, ({String raw, MiningUnit unit, String basis})> inputs;
@@ -1484,8 +1770,7 @@ final class _ClearedFormBackup {
   products;
   final bool labAlternateMode;
   final String labRatio;
-  final String labMainComponent;
-  final String labSubComponent;
+  final List<({String id, String name, bool isImpurity})> labComponents;
   final List<
     ({
       String massRaw,
@@ -1500,11 +1785,8 @@ final class _ClearedFormBackup {
       String name,
       String massRaw,
       MiningUnit massUnit,
-      String mainGradeRaw,
-      MiningUnit mainGradeUnit,
-      String subGradeRaw,
-      MiningUnit subGradeUnit,
-      bool selected,
+      BatchProductRole role,
+      Map<String, ({String raw, MiningUnit unit})> grades,
     })
   >
   labProducts;
@@ -1515,6 +1797,7 @@ final class _ClearedFormBackup {
   final bool saved;
   final int? savedRecordId;
   final bool optionalExpanded;
+  final bool componentExpanded;
 }
 
 class _OptionalSectionTile extends StatefulWidget {

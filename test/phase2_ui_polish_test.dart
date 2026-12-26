@@ -129,7 +129,7 @@ void main() {
       ProviderScope(
         overrides: [recordRepositoryProvider.overrideWithValue(records)],
         child: MaterialApp(
-          home: CalculatorPage(calculatorForId('batch_test_balance')!),
+          home: CalculatorPage(calculatorForId('slurry_density_flask')!),
         ),
       ),
     );
@@ -138,7 +138,7 @@ void main() {
     await _tap(tester, find.byKey(const ValueKey('dock-fill-example')));
     final hint = find.byKey(const ValueKey('dock-more-results-hint'));
     expect(hint, findsOneWidget);
-    expect(find.textContaining('共 13 项结果'), findsOneWidget);
+    expect(find.textContaining('共 4 项结果'), findsOneWidget);
 
     final dockScroll = find
         .descendant(
@@ -205,6 +205,8 @@ void main() {
       );
 
       await _tap(tester, find.byKey(const ValueKey('nav-history')));
+      // Batch records are now isolated in the「批次试验」tab.
+      await _tap(tester, find.textContaining('批次试验'));
       expect(find.text('精矿产率：50 %'), findsOneWidget);
       expect(find.text('精矿 S 品位：43 %'), findsOneWidget);
       expect(find.text('精矿 S 回收率：86 %'), findsOneWidget);
@@ -255,36 +257,27 @@ void main() {
       await tester.pumpAndSettle();
 
       await _tap(tester, find.byKey(const ValueKey('dock-fill-example')));
-      // Example has subComponent='Zn' (expanded initially), uniformTare empty.
       await _tap(tester, find.text('统一皮重（选填）'));
       await tester.enterText(
         find.byKey(const ValueKey('number-uniformTare')),
         '10',
       );
       await tester.pumpAndSettle();
-      expect(find.text('370 g'), findsOneWidget);
+      await _tap(tester, find.text('汇总表'));
+      expect(find.text('370'), findsWidgets);
 
-      // Collapse both optional sections.
+      // Switch back to input view, collapse uniformTare and verify badge + clear.
+      await _tap(tester, find.text('录入'));
       await _tap(tester, find.text('统一皮重（选填）'));
-      await _tap(tester, find.text('副/杂质元素名称（选填）'));
       expect(find.text('已设 10 g'), findsOneWidget);
-      expect(find.text('已设 Zn'), findsOneWidget);
 
-      // One-tap clear uniformTare updates result immediately without expanding.
       await _tap(
         tester,
         find.byKey(const ValueKey('clear-optional-uniformTare')),
       );
       expect(find.text('已设 10 g'), findsNothing);
-      expect(find.text('400 g'), findsOneWidget);
-
-      // One-tap clear subComponent clears Zn and its sub-grade metrics.
-      await _tap(
-        tester,
-        find.byKey(const ValueKey('clear-optional-subComponent')),
-      );
-      expect(find.text('已设 Zn'), findsNothing);
-      expect(find.text('Zn 品位降幅'), findsNothing);
+      await _tap(tester, find.text('汇总表'));
+      expect(find.text('400'), findsWidgets);
     },
   );
 
@@ -525,18 +518,21 @@ void main() {
       expect(find.text('50 %'), findsOneWidget);
       expect(
         tester
-            .widget<TextField>(find.byKey(const ValueKey('text-mainComponent')))
+            .widget<TextField>(
+              find.byKey(const ValueKey('text-batchCompName_c1')),
+            )
             .controller!
             .text,
         'S',
       );
-      expect(
-        tester
-            .widget<TextField>(find.byKey(const ValueKey('number-batchMass3')))
-            .controller!
-            .text,
-        '200',
+      final mass3 = find.byKey(const ValueKey('number-batchMass3'));
+      await tester.scrollUntilVisible(
+        mass3,
+        200,
+        scrollable: find.byType(Scrollable).first,
       );
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(mass3).controller!.text, '200');
     },
   );
 

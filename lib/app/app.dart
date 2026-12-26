@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:collection';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mining_core/mining_core.dart';
@@ -65,6 +66,10 @@ class _MiningNavigationState extends ConsumerState<_MiningNavigation> {
     for (final destination in _Destination.values)
       destination: GlobalKey<NavigatorState>(),
   };
+  final _homeSearchFocus = FocusNode(debugLabel: 'home-search');
+  final _categorySearchFocus = FocusNode(debugLabel: 'category-search');
+  final _historySearchFocus = FocusNode(debugLabel: 'history-search');
+  final _selectedCategoryNotifier = ValueNotifier<String?>(null);
   final _visited = {_Destination.home};
   final _canHandleBack = <_Destination, bool>{};
   var _selected = _Destination.home;
@@ -85,6 +90,7 @@ class _MiningNavigationState extends ConsumerState<_MiningNavigation> {
       (file) => _queueExternalImport(file: file),
       onError: (Object error) => _queueExternalImport(error: _fileError(error)),
     );
+    HardwareKeyboard.instance.addHandler(_onGlobalKeyEvent);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(_consumeInitialImport());
@@ -94,9 +100,50 @@ class _MiningNavigationState extends ConsumerState<_MiningNavigation> {
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onGlobalKeyEvent);
+    _homeSearchFocus.dispose();
+    _categorySearchFocus.dispose();
+    _historySearchFocus.dispose();
+    _selectedCategoryNotifier.dispose();
     _startupUpdateTimer?.cancel();
     unawaited(_formulaImports.cancel());
     super.dispose();
+  }
+
+  bool _onGlobalKeyEvent(KeyEvent event) {
+    if (event is! KeyDownEvent || !mounted) return false;
+    final hardware = HardwareKeyboard.instance;
+    final ctrl = hardware.isControlPressed || hardware.isMetaPressed;
+    if (!ctrl || hardware.isAltPressed || hardware.isShiftPressed) return false;
+    // Do not intercept shortcuts while a full-screen dialog/editor is pushed
+    // on the root navigator.
+    if (ModalRoute.of(context)?.isCurrent != true) return false;
+
+    final key = event.logicalKey;
+    final destination = switch (key) {
+      LogicalKeyboardKey.digit1 => _Destination.home,
+      LogicalKeyboardKey.digit2 => _Destination.calculator,
+      LogicalKeyboardKey.digit3 => _Destination.categories,
+      LogicalKeyboardKey.digit4 => _Destination.history,
+      _ => null,
+    };
+    if (destination != null) {
+      _select(destination);
+      return true;
+    }
+    if (key == LogicalKeyboardKey.keyK) {
+      final node = switch (_selected) {
+        _Destination.home => _homeSearchFocus,
+        _Destination.categories => _categorySearchFocus,
+        _Destination.history => _historySearchFocus,
+        _Destination.calculator => null,
+      };
+      if (node != null && node.canRequestFocus) {
+        node.requestFocus();
+        return true;
+      }
+    }
+    return false;
   }
 
   Future<void> _scheduleStartupUpdate() async {
@@ -375,6 +422,11 @@ class _MiningNavigationState extends ConsumerState<_MiningNavigation> {
         .where((c) => c.id == categoryId)
         .firstOrNull;
     if (category == null) return;
+    if (MediaQuery.sizeOf(context).width >= 840) {
+      _selectedCategoryNotifier.value = category.id;
+      _select(_Destination.categories, showRoot: true);
+      return;
+    }
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => CategoryToolsPage(category, onOpenTool: _openTool),
@@ -439,6 +491,11 @@ class _MiningNavigationState extends ConsumerState<_MiningNavigation> {
       onBrowse: () => _select(_Destination.categories, showRoot: true),
       onOpenCategory: _openCategory,
       onOpenTool: _openTool,
+      searchFocusNode: _homeSearchFocus,
+      onOpenGeneralCalculator: _openGeneralCalculator,
+      onCreateFormula: _showFormulaEditor,
+      onViewHistory: _viewHistory,
+      onOpenHistoryRecord: _reuseSnapshot,
     ),
     _Destination.calculator => _calculatorRoot(),
     _Destination.categories => CategoryPage(
@@ -450,10 +507,13 @@ class _MiningNavigationState extends ConsumerState<_MiningNavigation> {
           exportFormulaFiles(context, _formulaFiles, [formula]),
       onExportFormulas: (formulas) =>
           exportFormulaFiles(context, _formulaFiles, formulas),
+      searchFocusNode: _categorySearchFocus,
+      selectedCategoryNotifier: _selectedCategoryNotifier,
     ),
     _Destination.history => HistoryPage(
       onReuse: _reuseSnapshot,
       onBrowse: () => _select(_Destination.categories, showRoot: true),
+      searchFocusNode: _historySearchFocus,
     ),
   };
 
@@ -494,6 +554,13 @@ class _MiningNavigationState extends ConsumerState<_MiningNavigation> {
 
   @override
   Widget build(BuildContext context) {
+    final isWide = MediaQuery.sizeOf(context).width >= 840;
+    final stack = IndexedStack(
+      index: _selected.index,
+      children: [
+        for (final destination in _Destination.values) _branch(destination),
+      ],
+    );
     return PopScope<Object?>(
       canPop:
           _selected == _Destination.home && _canHandleBack[_selected] != true,
@@ -515,42 +582,76 @@ class _MiningNavigationState extends ConsumerState<_MiningNavigation> {
         }
       },
       child: Scaffold(
-        body: IndexedStack(
-          index: _selected.index,
-          children: [
-            for (final destination in _Destination.values) _branch(destination),
-          ],
-        ),
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: _selected.index,
-          onDestinationSelected: (index) => _select(_Destination.values[index]),
-          destinations: const [
-            NavigationDestination(
-              key: ValueKey('nav-home'),
-              icon: Icon(Icons.space_dashboard_outlined),
-              selectedIcon: Icon(Icons.space_dashboard_rounded),
-              label: '工作台',
-            ),
-            NavigationDestination(
-              key: ValueKey('nav-calculator'),
-              icon: Icon(Icons.calculate_outlined),
-              selectedIcon: Icon(Icons.calculate_rounded),
-              label: '计算器',
-            ),
-            NavigationDestination(
-              key: ValueKey('nav-categories'),
-              icon: Icon(Icons.grid_view_outlined),
-              selectedIcon: Icon(Icons.grid_view_rounded),
-              label: '分类',
-            ),
-            NavigationDestination(
-              key: ValueKey('nav-history'),
-              icon: Icon(Icons.history_outlined),
-              selectedIcon: Icon(Icons.history_rounded),
-              label: '历史',
-            ),
-          ],
-        ),
+        body: isWide
+            ? Row(
+                children: [
+                  NavigationRail(
+                    key: const ValueKey('desktop-nav-rail'),
+                    selectedIndex: _selected.index,
+                    labelType: NavigationRailLabelType.all,
+                    onDestinationSelected: (index) =>
+                        _select(_Destination.values[index]),
+                    destinations: const [
+                      NavigationRailDestination(
+                        icon: Icon(Icons.space_dashboard_outlined),
+                        selectedIcon: Icon(Icons.space_dashboard_rounded),
+                        label: Text('工作台'),
+                      ),
+                      NavigationRailDestination(
+                        icon: Icon(Icons.calculate_outlined),
+                        selectedIcon: Icon(Icons.calculate_rounded),
+                        label: Text('计算器'),
+                      ),
+                      NavigationRailDestination(
+                        icon: Icon(Icons.grid_view_outlined),
+                        selectedIcon: Icon(Icons.grid_view_rounded),
+                        label: Text('分类'),
+                      ),
+                      NavigationRailDestination(
+                        icon: Icon(Icons.history_outlined),
+                        selectedIcon: Icon(Icons.history_rounded),
+                        label: Text('历史'),
+                      ),
+                    ],
+                  ),
+                  const VerticalDivider(width: 1),
+                  Expanded(child: stack),
+                ],
+              )
+            : stack,
+        bottomNavigationBar: isWide
+            ? null
+            : NavigationBar(
+                selectedIndex: _selected.index,
+                onDestinationSelected: (index) =>
+                    _select(_Destination.values[index]),
+                destinations: const [
+                  NavigationDestination(
+                    key: ValueKey('nav-home'),
+                    icon: Icon(Icons.space_dashboard_outlined),
+                    selectedIcon: Icon(Icons.space_dashboard_rounded),
+                    label: '工作台',
+                  ),
+                  NavigationDestination(
+                    key: ValueKey('nav-calculator'),
+                    icon: Icon(Icons.calculate_outlined),
+                    selectedIcon: Icon(Icons.calculate_rounded),
+                    label: '计算器',
+                  ),
+                  NavigationDestination(
+                    key: ValueKey('nav-categories'),
+                    icon: Icon(Icons.grid_view_outlined),
+                    selectedIcon: Icon(Icons.grid_view_rounded),
+                    label: '分类',
+                  ),
+                  NavigationDestination(
+                    key: ValueKey('nav-history'),
+                    icon: Icon(Icons.history_outlined),
+                    selectedIcon: Icon(Icons.history_rounded),
+                    label: '历史',
+                  ),
+                ],
+              ),
       ),
     );
   }

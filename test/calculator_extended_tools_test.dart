@@ -472,23 +472,52 @@ void main() {
       '批次试验指标汇总',
     );
     Finder name(String id) => find.byKey(ValueKey('text-$id'));
-    await _write(tester, name('mainComponent'), ' S ');
+    await _write(tester, name('batchCompName_c1'), ' S ');
     await _write(tester, name('batchName1'), ' 精矿 ');
-    expect(_field('batchSubGrade1'), findsNothing);
+    await tester.scrollUntilVisible(
+      find.text('统一皮重（选填）'),
+      -200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     await _tap(tester, '统一皮重（选填）');
     await _number(tester, 'uniformTare', '10.00');
     await _number(tester, 'batchMass1', '9');
+    await tester.scrollUntilVisible(
+      _field('batchMass2'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     await _number(tester, 'batchMass2', '210');
-    await _number(tester, 'batchMainGrade1', '50');
-    await _number(tester, 'batchMainGrade2', '25');
+    await tester.scrollUntilVisible(
+      _field('batchGrade_1_c1'),
+      -200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await _number(tester, 'batchGrade_1_c1', '50');
+    await tester.scrollUntilVisible(
+      _field('batchGrade_2_c1'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await _number(tester, 'batchGrade_2_c1', '25');
     expect(find.text('产品 1 毛重不得小于统一皮重。'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      _field('batchMass1'),
+      -200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     await _number(tester, 'batchMass1', '110');
-    expect(_result('300 g'), findsOneWidget);
+    expect(find.text('300 g'), findsOneWidget);
     await _tap(tester, '保存记录');
     expect(records.rows.single.snapshot.inputs['batchMass1']!.basis, isEmpty);
-    await _reuseFromHistory(tester);
+    await _reuseFromHistory(tester, batchTab: true);
     expect(
-      tester.widget<TextField>(name('mainComponent')).controller!.text,
+      tester.widget<TextField>(name('batchCompName_c1')).controller!.text,
       ' S ',
     );
     expect(
@@ -496,14 +525,6 @@ void main() {
       ' 精矿 ',
     );
     expect(_raw(tester, 'uniformTare'), '10.00');
-    expect(
-      tester
-          .widget<CheckboxListTile>(
-            find.byKey(const ValueKey('select-batch-product-1')),
-          )
-          .value,
-      isTrue,
-    );
   });
 
   testWidgets(
@@ -511,27 +532,27 @@ void main() {
     (tester) async {
       await _openFromSearch(tester, 'batch_test_balance', '批次试验指标汇总');
       await _tapFinder(tester, find.byKey(const ValueKey('dock-fill-example')));
-      await _number(tester, 'batchSubGrade1', '0.50');
-      expect(find.text('Zn 富集比'), findsOneWidget);
-      expect(find.text('Zn 品位降幅'), findsNothing);
-      await _number(tester, 'batchSubGrade1', '0.12');
-      expect(_result('44.681 %'), findsOneWidget);
-      await _tapFinder(tester, find.byKey(const ValueKey('show-steps-sheet')));
-      expect(find.textContaining('粗Ⅰk：净干重'), findsOneWidget);
+      await _number(tester, 'batchGrade_1_c2', '0.50');
+      await _tap(tester, '汇总表');
+      expect(find.textContaining('Zn降幅/富集'), findsOneWidget);
+      await _tap(tester, '录入');
+      await _number(tester, 'batchGrade_1_c2', '0.12');
+      await _tap(tester, '汇总表');
+      expect(find.textContaining('44.681'), findsWidgets);
+      await _tapFinder(tester, find.byKey(const ValueKey('batch-table-steps')));
+      expect(find.textContaining('粗Ⅰk（精矿）：净干重'), findsOneWidget);
       await _tap(tester, '关闭');
       await _tap(tester, '保存记录');
-      await _reuseFromHistory(tester);
-      expect(_raw(tester, 'batchMainGrade1'), '44');
-      expect(_raw(tester, 'batchSubGrade1'), '0.12');
-      expect(_raw(tester, 'batchMass3'), '200');
-      expect(
-        tester
-            .widget<CheckboxListTile>(
-              find.byKey(const ValueKey('select-batch-product-2')),
-            )
-            .value,
-        isTrue,
+      await _reuseFromHistory(tester, batchTab: true);
+      expect(_raw(tester, 'batchGrade_1_c1'), '44');
+      expect(_raw(tester, 'batchGrade_1_c2'), '0.12');
+      await tester.scrollUntilVisible(
+        _field('batchMass3'),
+        200,
+        scrollable: find.byType(Scrollable).first,
       );
+      await tester.pumpAndSettle();
+      expect(_raw(tester, 'batchMass3'), '200');
     },
   );
 
@@ -563,6 +584,7 @@ void main() {
         find.byKey(const ValueKey('solve-target-yieldRate')),
       );
       expect(_field('yieldRate'), findsNothing);
+      await _tap(tester, '添加组分名称');
       await _write(
         tester,
         find.byKey(const ValueKey('shared-component')),
@@ -604,6 +626,7 @@ void main() {
     'three-grade optional raw-ore yield expands and survives history',
     (tester) async {
       final records = await _openFromSearch(tester, 'three_grade', '三品位法');
+      await _tap(tester, '添加组分名称');
       await _write(
         tester,
         find.byKey(const ValueKey('shared-component')),
@@ -612,7 +635,7 @@ void main() {
       await _number(tester, 'feedGrade', '30');
       await _number(tester, 'concentrateGrade', '65');
       await _number(tester, 'tailingsGrade', '10');
-      await _tap(tester, '给矿对原矿产率');
+      await _tapFinder(tester, find.text('给矿对原矿产率').first);
       await _number(tester, 'feedYieldToOriginal', '55');
       expect(_result('20 %'), findsOneWidget);
       expect(_result('2.167'), findsOneWidget);
@@ -716,8 +739,14 @@ Future<_Records> _openFromSearch(
   return records;
 }
 
-Future<void> _reuseFromHistory(WidgetTester tester) async {
+Future<void> _reuseFromHistory(
+  WidgetTester tester, {
+  bool batchTab = false,
+}) async {
   await _tap(tester, '查看历史');
+  if (batchTab) {
+    await _tapFinder(tester, find.textContaining('批次试验'));
+  }
   await _tapFinder(tester, find.byKey(const ValueKey('history-detail-1')));
   await _tapFinder(tester, find.byKey(const ValueKey('history-detail-reuse')));
 }

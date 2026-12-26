@@ -49,14 +49,18 @@ FormulaResult calculateYieldGradeRecovery({
   final label = switch (target) {
     YieldGradeRecoveryTarget.recovery || YieldGradeRecoveryTarget.yieldRate =>
       _matchingLabel(feedGrade!, concentrateGrade!),
-    YieldGradeRecoveryTarget.concentrateGrade => componentLabel(
+    YieldGradeRecoveryTarget.concentrateGrade => optionalComponentLabel(
       feedGrade!,
-      'feedGrade',
     ),
-    YieldGradeRecoveryTarget.feedGrade => componentLabel(
+    YieldGradeRecoveryTarget.feedGrade => optionalComponentLabel(
       concentrateGrade!,
-      'concentrateGrade',
     ),
+  };
+
+  final outputUnit = switch (target) {
+    YieldGradeRecoveryTarget.concentrateGrade => feedGrade!.unit,
+    YieldGradeRecoveryTarget.feedGrade => concentrateGrade!.unit,
+    _ => MiningUnit.percent,
   };
 
   final ExactRatio solvedY;
@@ -138,43 +142,58 @@ FormulaResult calculateYieldGradeRecovery({
   final enrichmentRatio = solvedA.isZero
       ? null
       : (solvedB / solvedA).toDouble();
+  final recoveryBasis = label.isEmpty ? '给矿中目标组分的质量' : '给矿中 $label 的质量';
   final (resultLabel, resultRatio, resultBasis) = switch (target) {
-    YieldGradeRecoveryTarget.recovery => ('精矿回收率', solvedR, '给矿中 $label 的质量'),
+    YieldGradeRecoveryTarget.recovery => ('精矿回收率', solvedR, recoveryBasis),
     YieldGradeRecoveryTarget.yieldRate => ('精矿产率', solvedY, '干给矿质量'),
     YieldGradeRecoveryTarget.concentrateGrade => ('精矿品位', solvedB, label),
     YieldGradeRecoveryTarget.feedGrade => ('给矿品位', solvedA, label),
   };
-  final resultPercent = (resultRatio * ExactRatio.hundred).toDouble();
+  final outputScale = switch (outputUnit) {
+    MiningUnit.percent => ExactRatio.hundred,
+    MiningUnit.gradeGramsPerTonne => ExactRatio(
+      BigInt.from(1000000),
+      BigInt.one,
+    ),
+    _ => ExactRatio.one,
+  };
+  final resultValue = (resultRatio * outputScale).toDouble();
   final equationStep = switch (target) {
     YieldGradeRecoveryTarget.recovery =>
       '精矿回收率 = 精矿产率 × 精矿品位 ÷ 给矿品位 '
-          '= ${y!.quantity} × ${b!.quantity} ÷ ${a!.quantity} = $resultPercent %。',
+          '= ${y!.quantity} × ${b!.quantity} ÷ ${a!.quantity} = $resultValue ${outputUnit.symbol}。',
     YieldGradeRecoveryTarget.yieldRate =>
       '精矿产率 = 精矿回收率 × 给矿品位 ÷ 精矿品位 '
-          '= ${r!.quantity} × ${a!.quantity} ÷ ${b!.quantity} = $resultPercent %。',
+          '= ${r!.quantity} × ${a!.quantity} ÷ ${b!.quantity} = $resultValue ${outputUnit.symbol}。',
     YieldGradeRecoveryTarget.concentrateGrade =>
       '精矿品位 = 精矿回收率 × 给矿品位 ÷ 精矿产率 '
-          '= ${r!.quantity} × ${a!.quantity} ÷ ${y!.quantity} = $resultPercent %。',
+          '= ${r!.quantity} × ${a!.quantity} ÷ ${y!.quantity} = $resultValue ${outputUnit.symbol}。',
     YieldGradeRecoveryTarget.feedGrade =>
       '给矿品位 = 精矿产率 × 精矿品位 ÷ 精矿回收率 '
-          '= ${y!.quantity} × ${b!.quantity} ÷ ${r!.quantity} = $resultPercent %。',
+          '= ${y!.quantity} × ${b!.quantity} ÷ ${r!.quantity} = $resultValue ${outputUnit.symbol}。',
   };
+  final introComponent = label.isEmpty ? '品位' : '$label 品位';
+  final feedLabel = label.isEmpty ? '给矿品位' : '给矿 $label 品位';
+  final concLabel = label.isEmpty ? '精矿品位' : '精矿 $label 品位';
+  final zeroFeedNote = label.isEmpty
+      ? '给矿品位为零，富集比无定义。'
+      : '给矿的 $label 品位为零，富集比无定义。';
 
   return FormulaResult(
     formulaId: 'yield_grade_recovery',
     formulaVersion: '1',
     resultLabel: resultLabel,
-    value: Measurement(resultPercent, MiningUnit.percent, basis: resultBasis),
+    value: Measurement(resultValue, outputUnit, basis: resultBasis),
     additionalScalars: {
       if (enrichmentRatio != null)
         '富集比': (value: enrichmentRatio, unit: '', basis: '精矿品位与给矿品位之比'),
     },
-    notes: [if (enrichmentRatio == null) '给矿的 $label 品位为零，富集比无定义。'],
+    notes: [if (enrichmentRatio == null) zeroFeedNote],
     steps: [
-      '以同一批次的干基产率、$label 品位和回收率恒等式 ε = γ × β ÷ α 计算。',
+      '以同一批次的干基产率、$introComponent和回收率恒等式 ε = γ × β ÷ α 计算。',
       if (y != null) '${y.conversion('精矿产率')}。',
-      if (a != null) '${a.conversion('给矿 $label 品位')}。',
-      if (b != null) '${b.conversion('精矿 $label 品位')}。',
+      if (a != null) '${a.conversion(feedLabel)}。',
+      if (b != null) '${b.conversion(concLabel)}。',
       if (r != null) '${r.conversion('精矿回收率')}。',
       equationStep,
       if (enrichmentRatio != null) '富集比 = 精矿品位 ÷ 给矿品位 = $enrichmentRatio。',
@@ -190,7 +209,7 @@ ExactAmount _requireAmount(Measurement? value, String name) {
 }
 
 String _matchingLabel(Measurement feedGrade, Measurement concentrateGrade) {
-  final label = componentLabel(feedGrade, 'feedGrade');
-  requireComponentLabel(concentrateGrade, label, 'concentrateGrade');
+  final label = optionalComponentLabel(feedGrade);
+  requireMatchingComponentLabel(concentrateGrade, label, 'concentrateGrade');
   return label;
 }

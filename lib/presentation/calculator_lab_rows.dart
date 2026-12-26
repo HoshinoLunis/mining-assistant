@@ -1,16 +1,35 @@
 part of 'calculator_page.dart';
 
 final _streamParameterPattern = RegExp(r'^streams\.(\d+)\.(.+)$');
-final _batchProductPattern = RegExp(r'^products\.(\d+)\.(mass|subGrade)$');
+final _batchProductPattern = RegExp(
+  r'^products\.(\d+)\.(mass|subGrade|grade\.([^.]+))$',
+);
+final _batchComponentPattern = RegExp(r'^components\.(\d+)\.(name|duplicate)$');
+
+final class _BatchComponentEntry {
+  _BatchComponentEntry(this.id, {String name = '', this.isImpurity = false})
+    : name = TextEditingController(text: name);
+
+  final String id;
+  final TextEditingController name;
+  bool isImpurity;
+
+  String get displayName {
+    final trimmed = name.text.trim();
+    return trimmed.isEmpty ? '目标组分' : trimmed;
+  }
+
+  void dispose() => name.dispose();
+}
 
 final class _LabFormState {
   final ratio = TextEditingController();
-  final mainComponent = TextEditingController();
-  final subComponent = TextEditingController();
+  final components = <_BatchComponentEntry>[];
   final streams = <_SlurryStreamRow>[];
   final products = <_BalanceProductRow>[];
   final stages = <_ReagentStageRow>[];
   int _nextId = 1;
+  int _nextCompId = 1;
   int generation = 0;
   bool alternateMode = false;
 
@@ -21,15 +40,54 @@ final class _LabFormState {
           (streams.length != 2 || streams.any((row) => row.hasInput)));
 
   bool get hasBatchInput =>
-      mainComponent.text.isNotEmpty ||
-      subComponent.text.isNotEmpty ||
+      components.length != 1 ||
+      components.first.name.text.isNotEmpty ||
+      components.first.isImpurity ||
       products.length != 2 ||
-      products.indexed.any(
-        (pair) => pair.$2.hasInput || pair.$2.selected != (pair.$1 == 0),
+      products.any(
+        (row) => row.hasInput || row.role != BatchProductRole.unmarked,
       );
 
   bool get hasStageInput =>
       stages.length != 1 || stages.any((row) => row.hasInput);
+
+  _BatchComponentEntry addComponent({
+    String? id,
+    String name = '',
+    bool isImpurity = false,
+  }) {
+    final compId = id ?? 'c${_nextCompId++}';
+    if (compId.startsWith('c')) {
+      final parsed = int.tryParse(compId.substring(1));
+      if (parsed != null && parsed >= _nextCompId) _nextCompId = parsed + 1;
+    }
+    final entry = _BatchComponentEntry(
+      compId,
+      name: name,
+      isImpurity: isImpurity,
+    );
+    components.add(entry);
+    for (final row in products) {
+      row.ensureGrade(compId);
+    }
+    return entry;
+  }
+
+  void removeComponent(_BatchComponentEntry entry) {
+    components.remove(entry);
+    final removedGrades = <CalculatorEntry>[];
+    for (final row in products) {
+      final removed = row.grades.remove(entry.id);
+      if (removed != null) removedGrades.add(removed);
+      row.card = null;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      entry.dispose();
+      for (final grade in removedGrades) {
+        grade.dispose();
+      }
+    });
+  }
 
   _SlurryStreamRow addStream() {
     final row = _SlurryStreamRow(_nextId++);
@@ -37,8 +95,14 @@ final class _LabFormState {
     return row;
   }
 
-  _BalanceProductRow addProduct({bool selected = false}) {
-    final row = _BalanceProductRow(_nextId++, selected: selected);
+  _BalanceProductRow addProduct({
+    BatchProductRole role = BatchProductRole.unmarked,
+  }) {
+    final row = _BalanceProductRow(
+      _nextId++,
+      role: role,
+      componentIds: components.map((c) => c.id),
+    );
     products.add(row);
     return row;
   }
@@ -53,14 +117,15 @@ final class _LabFormState {
     final previousStreams = streams.toList();
     final previousProducts = products.toList();
     final previousStages = stages.toList();
+    final previousComponents = components.toList();
     streams.clear();
     products.clear();
     stages.clear();
+    components.clear();
     ratio.clear();
-    mainComponent.clear();
-    subComponent.clear();
     alternateMode = false;
     _nextId = 1;
+    _nextCompId = 1;
     generation++;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       for (final row in previousStreams) {
@@ -72,13 +137,17 @@ final class _LabFormState {
       for (final row in previousStages) {
         row.dispose();
       }
+      for (final comp in previousComponents) {
+        comp.dispose();
+      }
     });
   }
 
   void dispose() {
     ratio.dispose();
-    mainComponent.dispose();
-    subComponent.dispose();
+    for (final comp in components) {
+      comp.dispose();
+    }
     for (final row in streams) {
       row.dispose();
     }
@@ -117,40 +186,53 @@ final class _SlurryStreamRow {
 }
 
 final class _BalanceProductRow {
-  _BalanceProductRow(this.id, {required this.selected})
-    : mass = CalculatorEntry(
-        CalculatorInput(
-          'batchMass$id',
-          '干质量',
-          MiningUnit.gram,
-          basis: InputBasis.dry,
-        ),
-      ),
-      mainGrade = CalculatorEntry(
-        CalculatorInput('batchMainGrade$id', '主元素品位', MiningUnit.percent),
-      ),
-      subGrade = CalculatorEntry(
-        CalculatorInput('batchSubGrade$id', '副元素品位', MiningUnit.percent),
-      );
+  _BalanceProductRow(
+    this.id, {
+    this.role = BatchProductRole.unmarked,
+    Iterable<String> componentIds = const [],
+  }) : mass = CalculatorEntry(
+         CalculatorInput(
+           'batchMass$id',
+           '干质量',
+           MiningUnit.gram,
+           basis: InputBasis.dry,
+         ),
+       ) {
+    for (final compId in componentIds) {
+      ensureGrade(compId);
+    }
+  }
 
   final int id;
   final name = TextEditingController();
   final CalculatorEntry mass;
-  final CalculatorEntry mainGrade;
-  final CalculatorEntry subGrade;
+  final grades = <String, CalculatorEntry>{};
   ({Record configuration, Widget widget})? card;
-  bool selected;
+  BatchProductRole role;
+
+  CalculatorEntry ensureGrade(String compId) => grades.putIfAbsent(
+    compId,
+    () => CalculatorEntry(
+      CalculatorInput(
+        'batchGrade_${id}_$compId',
+        '品位',
+        MiningUnit.percent,
+        allowGradeUnits: true,
+      ),
+    ),
+  );
+
   bool get hasInput =>
       name.text.isNotEmpty ||
       mass.hasInput ||
-      mainGrade.hasInput ||
-      subGrade.hasInput;
+      grades.values.any((entry) => entry.hasInput);
 
   void dispose() {
     name.dispose();
     mass.dispose();
-    mainGrade.dispose();
-    subGrade.dispose();
+    for (final grade in grades.values) {
+      grade.dispose();
+    }
   }
 }
 
@@ -263,17 +345,28 @@ extension _CalculatorLabRows on _CalculatorPageState {
       }
     }
     if (!_isBatchBalance) return null;
+    final component = _batchComponentPattern.firstMatch(error.parameter);
+    if (component != null) {
+      final index = int.parse(component[1]!) + 1;
+      return component[2] == 'duplicate'
+          ? '第 $index 个组分名称与其他组分重复（不区分大小写）。'
+          : '有多个组分时，请填写第 $index 个组分名称。';
+    }
     final product = _batchProductPattern.firstMatch(error.parameter);
     if (product != null) {
       final index = int.parse(product[1]!) + 1;
       if (error.code == FormulaError.tareExceedsGross) {
         return '产品 $index 毛重不得小于统一皮重。';
       }
+      if (product[2]!.startsWith('grade.')) {
+        return '请填写产品 $index 的品位。';
+      }
       return product[2] == 'subGrade'
           ? '请填写产品 $index 的副元素品位。'
           : '产品 $index 的质量须采用干基。';
     }
     return switch ((error.code, error.parameter)) {
+      (FormulaError.invalidBasis, 'components') => '请至少添加一个组分。',
       (FormulaError.invalidBasis, 'mainComponent') => '请填写主元素名称。',
       (FormulaError.invalidBasis, 'subComponent') => '副元素名称须与主元素不同。',
       (FormulaError.invalidProductSelection, _) => '请勾选至少一个计入精矿合并的产品。',

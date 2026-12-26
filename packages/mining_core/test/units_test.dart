@@ -14,6 +14,9 @@ void main() {
     (MiningUnit.cubicMetre, 1.0, MiningUnit.litre, 1000.0),
     (MiningUnit.millimetre, 1.0, MiningUnit.micrometre, 1000.0),
     (MiningUnit.percent, 12.5, MiningUnit.fraction, 0.125),
+    (MiningUnit.gradeGramsPerTonne, 100.0, MiningUnit.percent, 0.01),
+    (MiningUnit.gradeGramsPerTonne, 100.0, MiningUnit.fraction, 0.0001),
+    (MiningUnit.percent, 1.0, MiningUnit.gradeGramsPerTonne, 10000.0),
     (MiningUnit.densityGcm3, 2.65, MiningUnit.densityKgM3, 2650.0),
     (MiningUnit.densityKgL, 1.2, MiningUnit.densityGcm3, 1.2),
     (MiningUnit.concentrationGL, 1.0, MiningUnit.concentrationKgM3, 1.0),
@@ -63,6 +66,24 @@ void main() {
         p / 100,
       );
     }
+    expect(
+      Measurement(
+        100.0,
+        MiningUnit.gradeGramsPerTonne,
+      ).inUnit(MiningUnit.percent).value,
+      0.01,
+    );
+    expect(
+      Measurement(
+        1000000.0,
+        MiningUnit.gradeGramsPerTonne,
+      ).inUnit(MiningUnit.fraction).value,
+      1.0,
+    );
+    expect(
+      () => Measurement(1000000.01, MiningUnit.gradeGramsPerTonne),
+      error(UnitError.fractionOutOfRange),
+    );
     expect(
       () => Measurement(100.01, MiningUnit.percent),
       error(UnitError.fractionOutOfRange),

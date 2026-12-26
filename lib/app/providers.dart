@@ -13,6 +13,7 @@ import '../application/app_update_service.dart';
 import '../application/calculator_precision.dart';
 import '../application/custom_formula_repository.dart';
 import '../application/formula_file_service.dart';
+import '../application/portable_storage.dart';
 import '../application/record_repository.dart';
 import '../application/tool_activity.dart';
 import '../data/local/app_database.dart';
@@ -119,7 +120,17 @@ class ThemeModeStore extends Notifier<ThemeMode> {
 }
 
 final _appDatabaseProvider = Provider<AppDatabase>((ref) {
-  final database = AppDatabase(driftDatabase(name: 'mining_assistant'));
+  final portableDir = resolvePortableDataDirectory();
+  final database = AppDatabase(
+    portableDir == null
+        ? driftDatabase(name: 'mining_assistant')
+        : driftDatabase(
+            name: 'mining_assistant',
+            native: DriftNativeOptions(
+              databaseDirectory: () async => portableDir,
+            ),
+          ),
+  );
   ref.onDispose(database.close);
   return database;
 });

@@ -265,35 +265,55 @@ class FormulaEditCanvas extends StatelessWidget {
       cursor,
       onCursorChanged,
     );
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: maxHeight),
-      child: SingleChildScrollView(
-        primary: false,
-        child: SingleChildScrollView(
-          primary: false,
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.all(8),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (resultLabel case final label? when label.isNotEmpty)
-                layout.plainText('$label = ', 20),
-              GestureDetector(
-                key: const ValueKey('formula-tap-start'),
-                behavior: HitTestBehavior.opaque,
-                onTap: () => onCursorChanged(const MathCursor([], 0)),
-                child: const SizedBox(width: 14, height: 32),
+    return MouseRegion(
+      cursor: SystemMouseCursors.text,
+      child: GestureDetector(
+        key: const ValueKey('formula-canvas-area'),
+        behavior: HitTestBehavior.translucent,
+        onTapUp: (details) {
+          final box = context.findRenderObject() as RenderBox?;
+          final width = box?.size.width ?? 0;
+          if (width > 0 && details.localPosition.dx < 20) {
+            onCursorChanged(const MathCursor([], 0));
+          } else {
+            onCursorChanged(MathCursor(const [], document.items.length));
+          }
+        },
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: maxHeight, minHeight: 56),
+          child: SingleChildScrollView(
+            primary: false,
+            child: SingleChildScrollView(
+              primary: false,
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.all(8),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (resultLabel case final label? when label.isNotEmpty)
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => onCursorChanged(const MathCursor([], 0)),
+                      child: layout.plainText('$label = ', 20),
+                    ),
+                  GestureDetector(
+                    key: const ValueKey('formula-tap-start'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => onCursorChanged(const MathCursor([], 0)),
+                    child: const SizedBox(width: 14, height: 32),
+                  ),
+                  layout.row(document, const [], 20),
+                  GestureDetector(
+                    key: const ValueKey('formula-tap-end'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => onCursorChanged(
+                      MathCursor(const [], document.items.length),
+                    ),
+                    child: const SizedBox(width: 48, height: 32),
+                  ),
+                ],
               ),
-              layout.row(document, const [], 20),
-              GestureDetector(
-                key: const ValueKey('formula-tap-end'),
-                behavior: HitTestBehavior.opaque,
-                onTap: () => onCursorChanged(
-                  MathCursor(const [], document.items.length),
-                ),
-                child: const SizedBox(width: 36, height: 32),
-              ),
-            ],
+            ),
           ),
         ),
       ),
@@ -524,15 +544,32 @@ class _EditLayout {
       case ConstantItem(:final constant):
         return _wrapAtomicTap(rowPath, index, plainText(constant.label, size));
       case FractionItem(:final numerator, :final denominator):
+        Widget fracSlot(MathRow slotRow, int slotIndex) => GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => onCursorChanged(
+            MathCursor(slotPath(slotIndex), slotRow.items.length),
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 28, minHeight: 20),
+            child: Center(child: row(slotRow, slotPath(slotIndex), small)),
+          ),
+        );
         return containerHighlight(
           IntrinsicWidth(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Center(child: row(numerator, slotPath(0), small)),
-                Container(height: 1.25, color: colors.onSurface),
-                Center(child: row(denominator, slotPath(1), small)),
+                fracSlot(numerator, 0),
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => onCursorChanged(MathCursor(rowPath, index + 1)),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 3),
+                    child: Container(height: 1.25, color: colors.onSurface),
+                  ),
+                ),
+                fracSlot(denominator, 1),
               ],
             ),
           ),
@@ -543,17 +580,36 @@ class _EditLayout {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Padding(
-                padding: EdgeInsets.only(top: size * .32),
-                child: row(base, slotPath(0), size),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () =>
+                    onCursorChanged(MathCursor(slotPath(0), base.items.length)),
+                child: Padding(
+                  padding: EdgeInsets.only(top: size * .32),
+                  child: row(base, slotPath(0), size),
+                ),
               ),
-              row(exponent, slotPath(1), small),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => onCursorChanged(
+                  MathCursor(slotPath(1), exponent.items.length),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: row(exponent, slotPath(1), small),
+                ),
+              ),
             ],
           ),
         )!;
       case ParenItem(:final inner):
         return containerHighlight(
-          _buildParens(colors.onSurface, row(inner, slotPath(0), size)),
+          _buildParens(
+            colors.onSurface,
+            row(inner, slotPath(0), size),
+            onTapLeft: () => onCursorChanged(MathCursor(rowPath, index)),
+            onTapRight: () => onCursorChanged(MathCursor(rowPath, index + 1)),
+          ),
         )!;
       case SqrtItem(:final radicand):
         return containerHighlight(
@@ -561,6 +617,7 @@ class _EditLayout {
             colors.onSurface,
             row(radicand, slotPath(0), size),
             null,
+            onTapLeft: () => onCursorChanged(MathCursor(rowPath, index)),
           ),
         )!;
       case NthRootItem(:final indexRow, :final radicand):
@@ -569,6 +626,7 @@ class _EditLayout {
             colors.onSurface,
             row(radicand, slotPath(1), size),
             row(indexRow, slotPath(0), small),
+            onTapLeft: () => onCursorChanged(MathCursor(rowPath, index)),
           ),
         )!;
       case FunctionItem(:final fn, :final args):
@@ -583,11 +641,28 @@ class _EditLayout {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     for (var slot = 0; slot < args.length; slot++) ...[
-                      if (slot > 0) plainText(', ', size),
+                      if (slot > 0)
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTapUp: (details) {
+                            final placeNext = details.localPosition.dx >= 6;
+                            onCursorChanged(
+                              placeNext
+                                  ? MathCursor(slotPath(slot), 0)
+                                  : MathCursor(
+                                      slotPath(slot - 1),
+                                      args[slot - 1].items.length,
+                                    ),
+                            );
+                          },
+                          child: plainText(', ', size),
+                        ),
                       row(args[slot], slotPath(slot), size),
                     ],
                   ],
                 ),
+                onTapRight: () =>
+                    onCursorChanged(MathCursor(rowPath, index + 1)),
               ),
             ],
           ),
@@ -596,34 +671,64 @@ class _EditLayout {
   }
 }
 
-Widget _buildParens(Color color, Widget child) => IntrinsicHeight(
-  child: Row(
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      CustomPaint(
-        size: const Size(8, 0),
-        painter: _BracketPainter(color, false),
-      ),
-      child,
-      CustomPaint(
-        size: const Size(8, 0),
-        painter: _BracketPainter(color, true),
-      ),
-    ],
-  ),
-);
+Widget _buildParens(
+  Color color,
+  Widget child, {
+  VoidCallback? onTapLeft,
+  VoidCallback? onTapRight,
+}) {
+  Widget bracket(bool right, VoidCallback? onTap) {
+    final painted = CustomPaint(
+      size: const Size(8, 0),
+      painter: _BracketPainter(color, right),
+    );
+    if (onTap == null) return painted;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: painted,
+    );
+  }
 
-Widget _buildRadical(Color color, Widget radicand, Widget? exponent) => Row(
+  return IntrinsicHeight(
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [bracket(false, onTapLeft), child, bracket(true, onTapRight)],
+    ),
+  );
+}
+
+Widget _buildRadical(
+  Color color,
+  Widget radicand,
+  Widget? exponent, {
+  VoidCallback? onTapLeft,
+}) => Row(
   mainAxisSize: MainAxisSize.min,
   crossAxisAlignment: CrossAxisAlignment.start,
   children: [
     ?exponent,
     CustomPaint(
       painter: _RadicalPainter(color),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(15, 5, 2, 1),
-        child: radicand,
+      child: Stack(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(15, 5, 2, 1),
+            child: radicand,
+          ),
+          if (onTapLeft != null)
+            Positioned(
+              left: 0,
+              top: 0,
+              bottom: 0,
+              width: 15,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onTapLeft,
+              ),
+            ),
+        ],
       ),
     ),
   ],

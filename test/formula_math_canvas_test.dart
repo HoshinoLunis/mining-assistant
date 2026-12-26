@@ -35,7 +35,7 @@ void main() {
         of: find.byType(FormulaEditCanvas),
         matching: find.byType(GestureDetector),
       ),
-      findsNWidgets(3),
+      findsNWidgets(4), // canvas-area + tap-start + merged number + tap-end
     );
     final caret = tester.getCenter(
       find.byKey(const ValueKey('formula-cursor-caret')),

@@ -360,5 +360,21 @@ class _FakeFormulaFiles implements FormulaFileService {
     shared.add(IncomingFormulaFile(fileName, bytes));
   }
 
+  @override
+  Future<String?> saveExportFile({
+    required String suggestedFileName,
+    required Uint8List bytes,
+    required String mimeType,
+    required String extension,
+  }) => saveFormulaFile(suggestedFileName, bytes);
+
+  @override
+  Future<void> shareExportFile({
+    required String fileName,
+    required Uint8List bytes,
+    required String mimeType,
+    String chooserTitle = '分享文件',
+  }) => shareFormulaFile(fileName, bytes);
+
   Future<void> close() => _events.close();
 }

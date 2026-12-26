@@ -17,6 +17,21 @@ String componentLabel(Measurement amount, String parameter) {
   return label;
 }
 
+/// Returns the trimmed component label carried by [amount] (may be empty).
+String optionalComponentLabel(Measurement amount) => amount.basis.trim();
+
+/// Requires [amount] to carry the same trimmed component label as [expected].
+/// Both may be empty for anonymous single-component calculations.
+void requireMatchingComponentLabel(
+  Measurement amount,
+  String expected,
+  String parameter,
+) {
+  if (amount.basis.trim() != expected) {
+    throw FormulaException(FormulaError.invalidBasis, parameter);
+  }
+}
+
 /// Requires [amount] to carry the same component label as [label].
 void requireComponentLabel(Measurement amount, String label, String parameter) {
   if (componentLabel(amount, parameter) != label) {

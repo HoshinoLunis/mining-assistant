@@ -34,6 +34,10 @@ if (-not $env:FLUTTER_STORAGE_BASE_URL) {
 }
 
 $toolPaths = @($flutterBin, $gitBin, (Join-Path $javaRoot 'bin'), $sdkManagerBin, $platformTools)
+$innoDir = Join-Path $toolchainRoot 'inno-setup'
+if (Test-Path -LiteralPath (Join-Path $innoDir 'ISCC.exe') -PathType Leaf) {
+    $toolPaths += $innoDir
+}
 $remainingPaths = $env:Path -split ';' | Where-Object { $_ -and $_ -notin $toolPaths }
 $env:Path = ($toolPaths + $remainingPaths) -join ';'
 

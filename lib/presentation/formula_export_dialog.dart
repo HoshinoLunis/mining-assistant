@@ -1,5 +1,4 @@
-import 'dart:typed_data';
-
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mining_core/mining_core.dart';
 
@@ -46,8 +45,16 @@ Future<void> exportFormulaFiles(
               key: const ValueKey('formula-export-share'),
               onPressed: () =>
                   Navigator.pop(dialogContext, _ExportDestination.share),
-              icon: const Icon(Icons.share_outlined),
-              label: const Text('直接通过软件分享'),
+              icon: Icon(
+                defaultTargetPlatform == TargetPlatform.windows
+                    ? Icons.folder_open_rounded
+                    : Icons.share_outlined,
+              ),
+              label: Text(
+                defaultTargetPlatform == TargetPlatform.windows
+                    ? '导出并打开所在文件夹'
+                    : '直接通过软件分享',
+              ),
             ),
             const SizedBox(height: 6),
             OutlinedButton.icon(
@@ -55,7 +62,11 @@ Future<void> exportFormulaFiles(
               onPressed: () =>
                   Navigator.pop(dialogContext, _ExportDestination.save),
               icon: const Icon(Icons.save_alt),
-              label: const Text('自定义位置保存'),
+              label: Text(
+                defaultTargetPlatform == TargetPlatform.windows
+                    ? '自定义位置保存（另存为）'
+                    : '自定义位置保存',
+              ),
             ),
           ],
         ),
@@ -71,7 +82,11 @@ Future<void> exportFormulaFiles(
     switch (destination) {
       case _ExportDestination.share:
         await service.shareFormulaFile(filename, bytes);
-        notify('已打开系统分享面板');
+        notify(
+          defaultTargetPlatform == TargetPlatform.windows
+              ? '已处理导出文件'
+              : '已打开系统分享面板',
+        );
       case _ExportDestination.save:
         final saved = await service.saveFormulaFile(filename, bytes);
         notify(saved == null ? '已取消保存' : '已保存 $saved');

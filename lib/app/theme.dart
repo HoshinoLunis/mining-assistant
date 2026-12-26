@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Material Design 3 Scheme A — Tonal Blueprint palette & theme builder.
@@ -84,6 +85,9 @@ class MiningTheme {
     final base = ThemeData(
       useMaterial3: true,
       colorScheme: colors,
+      fontFamilyFallback: defaultTargetPlatform == TargetPlatform.windows
+          ? const ['Microsoft YaHei UI', 'Microsoft YaHei', 'Segoe UI']
+          : null,
       scaffoldBackgroundColor: colors.surface,
       dividerTheme: DividerThemeData(
         color: colors.outlineVariant.withValues(alpha: 0.55),

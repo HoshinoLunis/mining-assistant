@@ -34,10 +34,13 @@ final class CalculatorEntry {
     RecordedInput? input, {
     QuantityKind? kind,
     String? basisOverride,
+    bool? allowGradeUnits,
   }) {
     if (input == null) return false;
-    final matchingUnits = calculatorUnits(kind ?? spec.unit.kind)
-        .where((candidate) => candidate.symbol == input.unit);
+    final matchingUnits = calculatorUnits(
+      kind ?? spec.unit.kind,
+      includeGradeGramsPerTonne: allowGradeUnits ?? spec.allowGradeUnits,
+    ).where((candidate) => candidate.symbol == input.unit);
     if (matchingUnits.length != 1) return false;
     final requiredBasis =
         basisOverride ?? (spec.basis == InputBasis.dry ? dryMassBasis : null);
@@ -114,6 +117,7 @@ class CalculatorInputField extends StatelessWidget {
     required this.onChanged,
     this.label,
     this.unitLabel = '单位',
+    this.allowGradeUnits,
     this.onDone,
     super.key,
   });
@@ -123,6 +127,7 @@ class CalculatorInputField extends StatelessWidget {
   final VoidCallback onChanged;
   final String? label;
   final String unitLabel;
+  final bool? allowGradeUnits;
   final VoidCallback? onDone;
 
   @override
@@ -168,7 +173,11 @@ class CalculatorInputField extends StatelessWidget {
               child: CalculatorDropdown<MiningUnit>(
                 label: unitLabel,
                 value: entry.unit,
-                values: calculatorUnits(entry.unit.kind),
+                values: calculatorUnits(
+                  entry.unit.kind,
+                  includeGradeGramsPerTonne:
+                      allowGradeUnits ?? spec.allowGradeUnits,
+                ),
                 display: (unit) => unit.symbol,
                 enabled: enabled,
                 fieldId: 'unit-${spec.id}',
@@ -278,17 +287,33 @@ InputDecoration calculatorFieldDecoration(
 final Map<QuantityKind, List<MiningUnit>> _calculatorUnits = {
   for (final kind in QuantityKind.values)
     kind: List<MiningUnit>.unmodifiable(
-      MiningUnit.values.where((unit) => unit.kind == kind),
+      MiningUnit.values.where(
+        (unit) =>
+            unit.kind == kind &&
+            (kind != QuantityKind.massFraction ||
+                unit != MiningUnit.gradeGramsPerTonne),
+      ),
     ),
 };
 
-List<MiningUnit> calculatorUnits(QuantityKind kind) =>
-    _calculatorUnits[kind] ?? const <MiningUnit>[];
+final List<MiningUnit> _gradeFractionUnits = List<MiningUnit>.unmodifiable(
+  MiningUnit.values.where((unit) => unit.kind == QuantityKind.massFraction),
+);
+
+List<MiningUnit> calculatorUnits(
+  QuantityKind kind, {
+  bool includeGradeGramsPerTonne = false,
+}) {
+  if (kind == QuantityKind.massFraction && includeGradeGramsPerTonne) {
+    return _gradeFractionUnits;
+  }
+  return _calculatorUnits[kind] ?? const <MiningUnit>[];
+}
 
 String calculatorUnitMessage(UnitError error) => switch (error) {
   UnitError.invalidNumber => '请输入有效的有限数值。',
   UnitError.negativeValue => '数值不能为负。',
-  UnitError.fractionOutOfRange => '质量分数须在 0–100%（0–1 kg/kg）内。',
+  UnitError.fractionOutOfRange => '质量分数须在 0–100%（0–1 kg/kg，品位 0–1000000 g/t）内。',
   UnitError.incompatibleUnits => '所选单位与该物理量不匹配。',
   UnitError.outOfRange => '数值超出可表示范围。',
 };

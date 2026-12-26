@@ -115,8 +115,15 @@ extension _CalculatorRestore on _CalculatorPageState {
     RecordedInput? input, {
     String? label,
     String? basisOverride,
+    bool? allowGradeUnits,
   }) {
-    if (entry.restore(input, basisOverride: basisOverride)) return true;
+    if (entry.restore(
+      input,
+      basisOverride: basisOverride,
+      allowGradeUnits: allowGradeUnits,
+    )) {
+      return true;
+    }
     _restoreWarnings.add('请核对并补填${label ?? entry.spec.label}。');
     return false;
   }
@@ -135,10 +142,12 @@ extension _CalculatorRestore on _CalculatorPageState {
       for (final basis in grades.map((grade) => grade?.basis ?? ''))
         basis.trim(): basis,
     };
-    if (bases.length == 1 && bases.keys.single.isNotEmpty) {
-      _sharedComponent.text = bases.values.single;
+    if (bases.length == 1) {
+      _sharedComponent.text = bases.keys.single.isEmpty
+          ? ''
+          : bases.values.single;
     } else {
-      _restoreWarnings.add('历史记录中的目标组分有缺失或不一致，请核对后填写。');
+      _restoreWarnings.add('历史记录中的目标组分不一致，请核对后填写。');
     }
   }
 
@@ -303,7 +312,10 @@ extension _CalculatorRestore on _CalculatorPageState {
 
   bool _matchesUnit(QuantityKind kind, String? symbol) =>
       symbol == null ||
-      calculatorUnits(kind).any((unit) => unit.symbol == symbol);
+      calculatorUnits(
+        kind,
+        includeGradeGramsPerTonne: kind == QuantityKind.massFraction,
+      ).any((unit) => unit.symbol == symbol);
 
   void _restoreConversionUnits(
     QuantityKind kind,
@@ -311,10 +323,17 @@ extension _CalculatorRestore on _CalculatorPageState {
     String? target,
   ) {
     _conversionKind = kind;
-    final units = calculatorUnits(kind);
+    final units = calculatorUnits(
+      kind,
+      includeGradeGramsPerTonne: kind == QuantityKind.massFraction,
+    );
     _conversionSource.unit = units.first;
     if (_particleMode != ParticleConversionMode.meshToSize &&
-        !_conversionSource.restore(source, kind: kind)) {
+        !_conversionSource.restore(
+          source,
+          kind: kind,
+          allowGradeUnits: kind == QuantityKind.massFraction,
+        )) {
       _restoreWarnings.add('请核对并补填原数值和原单位。');
     }
     _targetUnit = _particleMode == ParticleConversionMode.sizeToMesh
@@ -335,7 +354,10 @@ extension _CalculatorRestore on _CalculatorPageState {
       return;
     }
     _conversionKind = kind;
-    final units = calculatorUnits(kind);
+    final units = calculatorUnits(
+      kind,
+      includeGradeGramsPerTonne: kind == QuantityKind.massFraction,
+    );
     _conversionSource.unit = units.first;
     _targetUnit = units.last;
   }

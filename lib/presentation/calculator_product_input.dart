@@ -21,6 +21,7 @@ final class CalculatorProductRow {
           '品位',
           MiningUnit.percent,
           basis: InputBasis.sharedComponent,
+          allowGradeUnits: true,
         ),
       );
 

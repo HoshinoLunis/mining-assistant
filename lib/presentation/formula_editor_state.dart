@@ -40,12 +40,14 @@ final class FormulaEditorState {
   static const maxVariables = 12;
   static const _undoLimit = 50;
   final _undo = <_EditorSnapshot>[];
+  final _redo = <_EditorSnapshot>[];
   _EditorSnapshot _current;
 
   MathRow get document => _current.document;
   MathCursor get cursor => _current.cursor;
   List<CustomFormulaVariable> get variables => _current.variables;
   bool get canUndo => _undo.isNotEmpty;
+  bool get canRedo => _redo.isNotEmpty;
   bool get canMoveOut => cursor.rowPath.isNotEmpty;
 
   ExprNode buildAst({bool allowPlaceholders = false}) =>
@@ -130,7 +132,17 @@ final class FormulaEditorState {
   }
 
   void undo() {
-    if (canUndo) _current = _undo.removeLast();
+    if (!canUndo) return;
+    if (_redo.length == _undoLimit) _redo.removeAt(0);
+    _redo.add(_current);
+    _current = _undo.removeLast();
+  }
+
+  void redo() {
+    if (!canRedo) return;
+    if (_undo.length == _undoLimit) _undo.removeAt(0);
+    _undo.add(_current);
+    _current = _redo.removeLast();
   }
 
   void _commit(
@@ -141,6 +153,7 @@ final class FormulaEditorState {
     validateMathRowBudget(nextDoc, previous: document);
     if (_undo.length == _undoLimit) _undo.removeAt(0);
     _undo.add(_current);
+    _redo.clear();
     _current = (
       document: nextDoc,
       cursor: MathCursor(
@@ -491,6 +504,128 @@ final class FormulaEditorState {
     final step = cursor.rowPath.last;
     final parentPath = cursor.rowPath.sublist(0, cursor.rowPath.length - 1);
     setCursor(MathCursor(parentPath, step.itemIndex + 1));
+  }
+
+  void moveToBoundary({required bool end}) {
+    final row = _rowAt(cursor.rowPath);
+    setCursor(MathCursor(cursor.rowPath, end ? row.items.length : 0));
+  }
+
+  void moveTab({required bool reverse}) {
+    if (cursor.rowPath.isEmpty) {
+      move(forward: !reverse);
+      return;
+    }
+    final step = cursor.rowPath.last;
+    final parentPath = cursor.rowPath.sublist(0, cursor.rowPath.length - 1);
+    final parentItem = _rowAt(parentPath).items[step.itemIndex];
+    final slots = mathItemSlots(parentItem);
+    if (!reverse && step.slotIndex + 1 < slots.length) {
+      setCursor(
+        MathCursor([
+          ...parentPath,
+          (itemIndex: step.itemIndex, slotIndex: step.slotIndex + 1),
+        ], 0),
+      );
+      return;
+    }
+    if (reverse && step.slotIndex > 0) {
+      final prev = slots[step.slotIndex - 1];
+      setCursor(
+        MathCursor([
+          ...parentPath,
+          (itemIndex: step.itemIndex, slotIndex: step.slotIndex - 1),
+        ], prev.items.length),
+      );
+      return;
+    }
+    setCursor(
+      MathCursor(parentPath, reverse ? step.itemIndex : step.itemIndex + 1),
+    );
+  }
+
+  /// Vertical navigation between stacked slots (fraction, power, nth root).
+  void moveVertical({required bool up}) {
+    // First check adjacent vertical containers at the current offset.
+    final row = _rowAt(cursor.rowPath);
+    for (final index in [cursor.offset - 1, cursor.offset]) {
+      if (index < 0 || index >= row.items.length) continue;
+      final item = row.items[index];
+      final targetSlot = _verticalEntrySlot(item, up: up);
+      if (targetSlot != null) {
+        final slot = mathItemSlots(item)[targetSlot];
+        setCursor(
+          MathCursor([
+            ...cursor.rowPath,
+            (itemIndex: index, slotIndex: targetSlot),
+          ], slot.items.length),
+        );
+        return;
+      }
+    }
+    // Otherwise walk outward to find the nearest enclosing vertical container.
+    for (var depth = cursor.rowPath.length - 1; depth >= 0; depth--) {
+      final step = cursor.rowPath[depth];
+      final parentPath = cursor.rowPath.sublist(0, depth);
+      final parentItem = _rowAt(parentPath).items[step.itemIndex];
+      final nextSlotIndex = switch ((parentItem, step.slotIndex, up)) {
+        (FractionItem(), 1, true) => 0,
+        (FractionItem(), 0, false) => 1,
+        (PowerItem(), 0, true) => 1,
+        (PowerItem(), 1, false) => 0,
+        (NthRootItem(), 1, true) => 0,
+        (NthRootItem(), 0, false) => 1,
+        _ => null,
+      };
+      if (nextSlotIndex != null) {
+        final targetRow = mathItemSlots(parentItem)[nextSlotIndex];
+        final clamped = cursor.offset.clamp(0, targetRow.items.length);
+        setCursor(
+          MathCursor([
+            ...parentPath,
+            (itemIndex: step.itemIndex, slotIndex: nextSlotIndex),
+          ], clamped),
+        );
+        return;
+      }
+    }
+  }
+
+  int? _verticalEntrySlot(MathItem item, {required bool up}) =>
+      switch ((item, up)) {
+        (FractionItem(), true) => 0,
+        (FractionItem(), false) => 1,
+        (PowerItem(), true) => 1,
+        (PowerItem(), false) => 0,
+        (NthRootItem(), true) => 0,
+        (NthRootItem(), false) => 1,
+        _ => null,
+      };
+
+  void deleteForward() {
+    final row = _rowAt(cursor.rowPath);
+    if (cursor.offset < row.items.length) {
+      final right = row.items[cursor.offset];
+      final slots = mathItemSlots(right);
+      if (slots.isEmpty || slots.every((slot) => slot.isEmpty)) {
+        _spliceAt(
+          path: cursor.rowPath,
+          start: cursor.offset,
+          end: cursor.offset + 1,
+          inserted: const [],
+          nextCursor: cursor,
+        );
+      } else {
+        setCursor(
+          MathCursor([
+            ...cursor.rowPath,
+            (itemIndex: cursor.offset, slotIndex: 0),
+          ], 0),
+        );
+      }
+      return;
+    }
+    move(forward: true);
   }
 
   ({List<MathSlotStep> parentPath, int itemIndex, MathItem item})?

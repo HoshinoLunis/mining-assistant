@@ -19,20 +19,32 @@ class _HistoryIndex {
   _HistoryIndex(this.keys, this.repository, this.records) {
     for (final key in keys) {
       final tool = _toolIdFor(key.formulaId);
+      if (tool == _batchFormulaId) {
+        batchKeys.add(key);
+      } else {
+        regularKeys.add(key);
+      }
       if (tools.containsKey(tool)) continue;
       final snapshot = records[key.id]?.snapshot;
-      tools[tool] = snapshot != null
+      final label = snapshot != null
           ? _recordToolTitle(snapshot)
           : tool == generalCalculatorId
           ? generalCalculatorTitle
           : calculatorForId(tool)?.title ?? tool;
+      tools[tool] = label;
+      if (tool != _batchFormulaId) {
+        regularTools[tool] = label;
+      }
     }
   }
 
   final List<HistoryKey> keys;
+  final List<HistoryKey> regularKeys = [];
+  final List<HistoryKey> batchKeys = [];
   final PagedRecordRepository? repository;
   final Map<int, SavedCalculation> records;
   final tools = <String, String>{};
+  final regularTools = <String, String>{};
 }
 
 final _pagedHistoryProvider = StreamProvider.autoDispose<_HistoryIndex>((ref) {
@@ -116,10 +128,14 @@ class _HistoryScan {
     this.tool,
     this.places,
     this.textCache, {
+    required this.batchOnly,
     List<SavedCalculation>? candidates,
-  }) : keys = candidates?.map(_recordKey).toList() ?? index.keys;
+  }) : keys =
+           candidates?.map(_recordKey).toList() ??
+           (batchOnly ? index.batchKeys : index.regularKeys);
 
   final _HistoryIndex index;
+  final bool batchOnly;
   final List<HistoryKey> keys;
   final String query;
   final String? tool;
@@ -132,6 +148,7 @@ class _HistoryScan {
 
   bool? _matches(HistoryKey key, SavedCalculation? record) {
     final id = _toolIdFor(key.formulaId);
+    if (batchOnly ? id != _batchFormulaId : id == _batchFormulaId) return false;
     if (tool != null && id != tool) return false;
     if (query.isEmpty) return true;
     var text = textCache[key.id];

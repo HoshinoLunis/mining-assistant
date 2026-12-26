@@ -140,10 +140,19 @@ void main() {
     );
     expect(result.formulaId, 'weighted_grade');
     expect(result.value.basis, 'Cu');
-    _expectMeasurement(result.value, _percent, 5);
+    // Output grade unit follows the first product's grade unit (kg/kg).
+    _expectMeasurement(result.value, _fraction, 0.05);
     _expectMeasurement(result.additionalValues['干产品总质量']!, _kg, 100);
     _expectMeasurement(result.additionalValues['目标组分总质量']!, _kg, 5);
     expect(() => result.additionalValues.clear(), throwsUnsupportedError);
+
+    final percentResult = calculateWeightedGrade(
+      products: [
+        (mass: _dry(25000, _g), grade: _grade(8)),
+        (mass: _dry(0.075, _t), grade: _grade(0.04, _fraction)),
+      ],
+    );
+    _expectMeasurement(percentResult.value, _percent, 5);
 
     final zero = calculateWeightedGrade(
       products: [(mass: _dry(1), grade: _grade(0))],

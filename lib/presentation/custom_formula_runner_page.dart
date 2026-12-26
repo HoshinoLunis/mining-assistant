@@ -245,58 +245,63 @@ class _CustomFormulaRunnerPageState
         body: SafeArea(
           top: false,
           bottom: false,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Builder(
-                builder: (context) => _resultCard(
-                  context,
-                  result,
-                  places,
-                  compact: KeyboardVisibilityScope.isOpenOf(context),
-                ),
-              ),
-              Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
+          child: MediaQuery.sizeOf(context).width >= 840
+              ? _buildDesktopBody(context, result, places, exists, theme)
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      customFormulaUnitsNotice,
-                      style: theme.textTheme.labelMedium,
-                    ),
-                    if (_frozen || !exists) ...[
-                      const SizedBox(height: 4),
-                      Text('当前使用冻结公式', style: theme.textTheme.labelMedium),
-                    ],
-                    const SizedBox(height: 8),
-                    MiningSurface(
-                      child: FormulaMathCanvas(
-                        root: _formula.ast,
-                        variables: _formula.variables,
-                        resultLabel: _formula.resultLabel,
+                    Builder(
+                      builder: (context) => _resultCard(
+                        context,
+                        result,
+                        places,
+                        compact: KeyboardVisibilityScope.isOpenOf(context),
                       ),
                     ),
-                    if (_formula.description.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: Text(
-                          _formula.description,
-                          style: theme.textTheme.bodySmall,
-                        ),
+                    Expanded(
+                      child: ListView(
+                        padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
+                        children: [
+                          Text(
+                            customFormulaUnitsNotice,
+                            style: theme.textTheme.labelMedium,
+                          ),
+                          if (_frozen || !exists) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              '当前使用冻结公式',
+                              style: theme.textTheme.labelMedium,
+                            ),
+                          ],
+                          const SizedBox(height: 8),
+                          MiningSurface(
+                            child: FormulaMathCanvas(
+                              root: _formula.ast,
+                              variables: _formula.variables,
+                              resultLabel: _formula.resultLabel,
+                            ),
+                          ),
+                          if (_formula.description.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: Text(
+                                _formula.description,
+                                style: theme.textTheme.bodySmall,
+                              ),
+                            ),
+                          const SizedBox(height: 14),
+                          for (final variable in _formula.variables)
+                            CustomFormulaInput(
+                              variable,
+                              _inputs[variable.varId]!,
+                              key: ValueKey(variable.varId),
+                              onChanged: () => setState(_recalculate),
+                            ),
+                        ],
                       ),
-                    const SizedBox(height: 14),
-                    for (final variable in _formula.variables)
-                      CustomFormulaInput(
-                        variable,
-                        _inputs[variable.varId]!,
-                        key: ValueKey(variable.varId),
-                        onChanged: () => setState(_recalculate),
-                      ),
+                    ),
                   ],
                 ),
-              ),
-            ],
-          ),
         ),
         bottomNavigationBar: result == null
             ? null
@@ -320,11 +325,133 @@ class _CustomFormulaRunnerPageState
         : KeyboardVisibilityScope(child: page);
   }
 
+  Widget _buildDesktopBody(
+    BuildContext context,
+    CustomFormulaResult? result,
+    int places,
+    bool exists,
+    ThemeData theme,
+  ) {
+    final colors = theme.colorScheme;
+    final steps = result == null
+        ? const <String>[]
+        : customFormulaSteps(result, places);
+    return Row(
+      key: const ValueKey('custom-formula-desktop-split'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          flex: 5,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+            children: [
+              Text(
+                customFormulaUnitsNotice,
+                style: theme.textTheme.labelMedium,
+              ),
+              if (_frozen || !exists) ...[
+                const SizedBox(height: 4),
+                Text('当前使用冻结公式', style: theme.textTheme.labelMedium),
+              ],
+              if (_formula.description.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    _formula.description,
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ),
+              const SizedBox(height: 14),
+              for (final variable in _formula.variables)
+                CustomFormulaInput(
+                  variable,
+                  _inputs[variable.varId]!,
+                  key: ValueKey(variable.varId),
+                  onChanged: () => setState(_recalculate),
+                ),
+            ],
+          ),
+        ),
+        const VerticalDivider(width: 1),
+        Expanded(
+          flex: 5,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+            children: [
+              _resultCard(
+                context,
+                result,
+                places,
+                compact: false,
+                showStepsButton: false,
+              ),
+              const SizedBox(height: 12),
+              MiningSurface(
+                child: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: FormulaMathCanvas(
+                    root: _formula.ast,
+                    variables: _formula.variables,
+                    resultLabel: _formula.resultLabel,
+                  ),
+                ),
+              ),
+              if (steps.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                MiningSurface(
+                  color: colors.surfaceContainerLow,
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          '实时计算推导',
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        for (final (index, step) in steps.indexed)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: Material(
+                              color: colors.surface,
+                              borderRadius: BorderRadius.circular(12),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 8,
+                                ),
+                                child: SelectableText(
+                                  '${index + 1}. $step',
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _resultCard(
     BuildContext context,
     CustomFormulaResult? result,
     int places, {
     required bool compact,
+    bool showStepsButton = true,
   }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
@@ -396,12 +523,13 @@ class _CustomFormulaRunnerPageState
                         ],
                       ),
               ),
-              IconButton(
-                key: const ValueKey('show-steps-sheet'),
-                tooltip: '计算推导过程',
-                onPressed: onSteps,
-                icon: const Icon(Icons.receipt_long_outlined, size: 20),
-              ),
+              if (showStepsButton)
+                IconButton(
+                  key: const ValueKey('show-steps-sheet'),
+                  tooltip: '计算推导过程',
+                  onPressed: onSteps,
+                  icon: const Icon(Icons.receipt_long_outlined, size: 20),
+                ),
               precision,
             ],
           ),

@@ -12,6 +12,7 @@ class _CalculatorResultDock extends StatefulWidget {
     required this.error,
     required this.saving,
     required this.compact,
+    this.expanded = false,
     required this.onPrecisionChanged,
     required this.onUnitChanged,
     required this.onShowSteps,
@@ -28,6 +29,7 @@ class _CalculatorResultDock extends StatefulWidget {
   final String? error;
   final bool saving;
   final bool compact;
+  final bool expanded;
   final ValueChanged<int> onPrecisionChanged;
   final void Function(String key, MiningUnit unit) onUnitChanged;
   final VoidCallback onShowSteps;
@@ -55,6 +57,7 @@ class _CalculatorResultDockState extends State<_CalculatorResultDock> {
   void didUpdateWidget(covariant _CalculatorResultDock oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.compact ||
+        widget.expanded ||
         widget.error != null ||
         widget.calculated == null ||
         widget.snapshot == null) {
@@ -349,6 +352,101 @@ class _CalculatorResultDockState extends State<_CalculatorResultDock> {
       );
     }
 
+    if (widget.expanded) {
+      final secondary = activeSnapshot.results.entries.skip(1).toList();
+      return Material(
+        key: widget.resultAnchor,
+        color: colors.primaryContainer,
+        borderRadius: BorderRadius.circular(20),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      label,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        color: onHero.withValues(alpha: 0.85),
+                      ),
+                    ),
+                  ),
+                  _precisionMenu(context, widget.places, onHero),
+                ],
+              ),
+              _resultValue(context, primary, label, primary: true),
+              if (widget.isGrade)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    '分母为干样总质量',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: onHero.withValues(alpha: 0.78),
+                    ),
+                  ),
+                ),
+              if (secondary.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final tileWidth = constraints.maxWidth >= 340
+                        ? (constraints.maxWidth - 10) / 2
+                        : constraints.maxWidth;
+                    return Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      children: [
+                        for (final entry in secondary)
+                          SizedBox(
+                            width: tileWidth,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: onHero.withValues(alpha: 0.08),
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  12,
+                                  8,
+                                  12,
+                                  10,
+                                ),
+                                child: _resultValue(
+                                  context,
+                                  entry,
+                                  recordedResultLabel(
+                                    entry.key,
+                                    activeSnapshot.inputs,
+                                    widget.calculator,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    );
+                  },
+                ),
+              ],
+              for (final note in activeSnapshot.notes)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    note,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: onHero.withValues(alpha: 0.85),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+    }
+
     return Material(
       key: widget.resultAnchor,
       color: colors.primaryContainer,
@@ -542,10 +640,22 @@ class _CalculatorResultDockState extends State<_CalculatorResultDock> {
     final onHero = colors.onPrimaryContainer;
     final result = entry.value;
     final measurement = widget.calculated!.measurements[entry.key];
+    final allowGradeUnits =
+        measurement != null &&
+        (measurement.unit == MiningUnit.gradeGramsPerTonne ||
+            widget.isGrade ||
+            (widget.calculator.id == 'weighted_grade' && entry.key == '加权品位') ||
+            (widget.calculator.id == 'yield_grade_recovery' &&
+                (entry.key == '精矿品位' || entry.key == '给矿品位')) ||
+            (widget.calculator.id == 'batch_test_balance' &&
+                entry.key.endsWith('品位')));
     final units =
         widget.calculator.type != CalculatorType.conversion &&
             measurement != null
-        ? calculatorUnits(measurement.unit.kind)
+        ? calculatorUnits(
+            measurement.unit.kind,
+            includeGradeGramsPerTonne: allowGradeUnits,
+          )
         : const <MiningUnit>[];
     final selectedUnit = measurement == null
         ? null
@@ -942,8 +1052,7 @@ class CalculatorBottomActions extends StatelessWidget {
   }
 }
 
-void _showCalculationStepsSheet(
-  BuildContext context, {
+List<String> _formatResultSteps({
   required Calculator calculator,
   required _Calculated calculated,
   required CalculationSnapshot snapshot,
@@ -955,7 +1064,7 @@ void _showCalculationStepsSheet(
   final quantities = calculated.snapshot.results.values.map(
     (result) => (value: result.value, unit: result.unit),
   );
-  final steps = [
+  return [
     ...formatCalculationSteps(
       calculated.steps,
       places,
@@ -975,7 +1084,23 @@ void _showCalculationStepsSheet(
           places,
         ),
   ];
+}
 
+void _showCalculationStepsSheet(
+  BuildContext context, {
+  required Calculator calculator,
+  required _Calculated calculated,
+  required CalculationSnapshot snapshot,
+  required Map<String, Measurement> resultOverrides,
+  required int places,
+}) {
+  final steps = _formatResultSteps(
+    calculator: calculator,
+    calculated: calculated,
+    snapshot: snapshot,
+    resultOverrides: resultOverrides,
+    places: places,
+  );
   showCalculationStepsBottomSheet(context, steps);
 }
 

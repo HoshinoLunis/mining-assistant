@@ -45,7 +45,7 @@ FormulaResult calculateGrade({
 }
 
 /// Returns the mass of the target component indicated by [grade].
-/// The grade must carry a nonempty component label as its basis.
+/// The grade may carry an optional component label as its basis.
 /// The sample must use [dryMassBasis].
 FormulaResult calculateContainedMass({
   required Measurement drySampleMass,
@@ -53,7 +53,9 @@ FormulaResult calculateContainedMass({
 }) {
   final sample = ExactAmount(drySampleMass, MiningUnit.kilogram);
   final fraction = ExactAmount(grade, MiningUnit.fraction);
-  final label = componentLabel(grade, 'grade');
+  final label = optionalComponentLabel(grade);
+  final gradeName = label.isEmpty ? '品位' : '$label 品位';
+  final componentName = label.isEmpty ? '目标组分质量' : '$label 组分质量';
   requireDryMass(drySampleMass, 'drySampleMass');
   final kilograms = sample.scaledByFraction(fraction).toDouble();
   return FormulaResult(
@@ -61,9 +63,9 @@ FormulaResult calculateContainedMass({
     formulaVersion: '1',
     value: Measurement(kilograms, MiningUnit.kilogram, basis: label),
     steps: [
-      '$label 品位以干样质量为分母。'
-          '${sample.conversion('干样质量')}，${fraction.conversion('$label 品位')}。',
-      '$label 组分质量 = ${sample.quantity} × ${fraction.quantity} '
+      '$gradeName以干样质量为分母。'
+          '${sample.conversion('干样质量')}，${fraction.conversion(gradeName)}。',
+      '$componentName = ${sample.quantity} × ${fraction.quantity} '
           '= $kilograms kg。',
     ],
   );
@@ -71,7 +73,7 @@ FormulaResult calculateContainedMass({
 
 /// Returns the percentage of the denominator stream's component in one product.
 /// Both masses must use [dryMassBasis]. The grades must carry the same
-/// nonempty component label as basis after trimming with case preserved.
+/// optional component label as basis after trimming with case preserved.
 FormulaResult calculateMetalRecovery({
   required Measurement feedMass,
   required Measurement feedGrade,
@@ -85,8 +87,8 @@ FormulaResult calculateMetalRecovery({
   final productFraction = ExactAmount(productGrade, MiningUnit.fraction);
   requireDryMass(feedMass, 'feedMass');
   requireDryMass(productMass, 'productMass');
-  final label = componentLabel(feedGrade, 'feedGrade');
-  requireComponentLabel(productGrade, label, 'productGrade');
+  final label = optionalComponentLabel(feedGrade);
+  requireMatchingComponentLabel(productGrade, label, 'productGrade');
   if (feedMass.value == 0) {
     throw const FormulaException(FormulaError.zeroFeed, 'feedMass');
   }
@@ -121,21 +123,27 @@ FormulaResult calculateMetalRecovery({
     RecoveryBasis.operationFeed => ('作业给矿', '作业回收率'),
     RecoveryBasis.originalOre => ('原矿', '原矿回收率'),
   };
-  final componentBasis = '$stream中 $label 的质量';
+  final targetName = label.isEmpty ? '目标组分' : label;
+  final componentBasis = label.isEmpty
+      ? '$stream中目标组分的质量'
+      : '$stream中 $label 的质量';
+  final feedGradeName = label.isEmpty ? '$stream品位' : '$stream $label 品位';
+  final productGradeName = label.isEmpty ? '产品品位' : '产品 $label 品位';
+  final recoveryTitle = label.isEmpty ? resultLabel : '$label $resultLabel';
   return FormulaResult(
     formulaId: 'metal_recovery',
     formulaVersion: '2',
     value: Measurement(percent, MiningUnit.percent, basis: componentBasis),
     resultLabel: resultLabel,
     steps: [
-      '${feed.conversion('$stream 干质量')}，${feedFraction.conversion('$stream $label 品位')}。',
-      '${product.conversion('干产品质量')}，${productFraction.conversion('产品 $label 品位')}。',
+      '${feed.conversion('$stream 干质量')}，${feedFraction.conversion(feedGradeName)}。',
+      '${product.conversion('干产品质量')}，${productFraction.conversion(productGradeName)}。',
       '$componentBasis = ${feed.quantity} × ${feedFraction.quantity} '
           '= ${feedComponent.quantity}。',
-      '产品中 $label 的质量 = ${product.quantity} × ${productFraction.quantity} '
+      '产品中 $targetName 的质量 = ${product.quantity} × ${productFraction.quantity} '
           '= ${productComponent.quantity}。',
       '产品中其余组分为 ${productGangue.quantity}，$stream中其余组分为 ${feedGangue.quantity}。',
-      '以$componentBasis为分母。$label $resultLabel = '
+      '以$componentBasis为分母。$recoveryTitle = '
           '(${productComponent.quantity} ÷ ${feedComponent.quantity}) × 100% = $percent%。',
     ],
   );
@@ -166,6 +174,8 @@ FormulaResult calculateProductRecovery({
     decimalShift: 2,
   );
   final label = totals.label;
+  final componentBasis = label.isEmpty ? '全部产品中目标组分的总质量' : '全部产品中 $label 的总质量';
+  final selectedText = label.isEmpty ? '目标组分' : ' $label ';
   final selectedRows = [
     for (var index = 0; index < products.length; index++)
       if (selectedIndices.contains(index)) index + 1,
@@ -173,12 +183,12 @@ FormulaResult calculateProductRecovery({
   return FormulaResult(
     formulaId: 'product_recovery',
     formulaVersion: '1',
-    value: Measurement(percent, MiningUnit.percent, basis: '全部产品中 $label 的总质量'),
+    value: Measurement(percent, MiningUnit.percent, basis: componentBasis),
     resultLabel: '所选产品回收率',
     steps: [
       ...totals.steps,
-      '所选产品行号 ${selectedRows.join('、')}，其中 $label 的质量合计 ${totals.selectedComponent.quantity}。',
-      '全部产品中 $label 的质量合计 ${totals.component.quantity}。',
+      '所选产品行号 ${selectedRows.join('、')}，其中$selectedText的质量合计 ${totals.selectedComponent.quantity}。',
+      '$componentBasis合计 ${totals.component.quantity}。',
       '所选产品回收率 = (${totals.selectedComponent.quantity} ÷ ${totals.component.quantity}) '
           '× 100% = $percent%。',
     ],
@@ -187,17 +197,29 @@ FormulaResult calculateProductRecovery({
 }
 
 /// Weighs the combined grade by each product's dry mass.
+/// Output grade unit follows the first product's grade unit.
 FormulaResult calculateWeightedGrade({required List<ProductSample> products}) {
   final totals = _summarizeProducts(products);
   if (totals.mass.coefficient == BigInt.zero) {
     throw const FormulaException(FormulaError.zeroDenominator, 'products');
   }
-  final percent = totals.component.dividedBy(totals.mass, decimalShift: 2);
+  final outputUnit = products.first.grade.unit;
+  final gradeValue = totals.component.dividedBy(
+    totals.mass,
+    decimalShift: -outputUnit.scaleExponent,
+  );
   final label = totals.label;
+  final gradeName = label.isEmpty ? '加权品位' : '$label 加权品位';
+  final componentPhrase = label.isEmpty ? '目标组分总质量' : '$label 的总质量';
+  final scaleText = switch (outputUnit) {
+    MiningUnit.percent => ' × 100%',
+    MiningUnit.gradeGramsPerTonne => ' × 10⁶ g/t',
+    _ => '',
+  };
   return FormulaResult(
     formulaId: 'weighted_grade',
     formulaVersion: '1',
-    value: Measurement(percent, MiningUnit.percent, basis: label),
+    value: Measurement(gradeValue, outputUnit, basis: label),
     resultLabel: '加权品位',
     additionalValues: {
       '干产品总质量': Measurement(
@@ -213,9 +235,9 @@ FormulaResult calculateWeightedGrade({required List<ProductSample> products}) {
     },
     steps: [
       ...totals.steps,
-      '干产品总质量 ${totals.mass.quantity}，$label 的总质量 ${totals.component.quantity}。',
-      '$label 加权品位 = (${totals.component.quantity} ÷ ${totals.mass.quantity}) '
-          '× 100% = $percent%。',
+      '干产品总质量 ${totals.mass.quantity}，$componentPhrase ${totals.component.quantity}。',
+      '$gradeName = (${totals.component.quantity} ÷ ${totals.mass.quantity})$scaleText '
+          '= $gradeValue ${outputUnit.symbol}。',
     ],
   );
 }
@@ -235,9 +257,9 @@ FormulaResult calculateThreeGrade({
   final feedYield = feedYieldToOriginal == null
       ? null
       : ExactAmount(feedYieldToOriginal, MiningUnit.fraction);
-  final label = componentLabel(feedGrade, 'feedGrade');
-  requireComponentLabel(concentrateGrade, label, 'concentrateGrade');
-  requireComponentLabel(tailingsGrade, label, 'tailingsGrade');
+  final label = optionalComponentLabel(feedGrade);
+  requireMatchingComponentLabel(concentrateGrade, label, 'concentrateGrade');
+  requireMatchingComponentLabel(tailingsGrade, label, 'tailingsGrade');
 
   final gradeOrder = concentrate.compareValues(tailings);
   if (gradeOrder == 0) {
@@ -273,6 +295,13 @@ FormulaResult calculateThreeGrade({
                 ExactRatio.amount(feedYield) *
                 ExactRatio.hundred)
             .toDouble();
+  final feedLabel = label.isEmpty ? '给矿品位' : '给矿 $label 品位';
+  final concLabel = label.isEmpty ? '精矿品位' : '精矿 $label 品位';
+  final tailLabel = label.isEmpty ? '尾矿品位' : '尾矿 $label 品位';
+  final recoveryBasis = label.isEmpty ? '给矿中目标组分的质量' : '给矿中 $label 的质量';
+  final zeroFeedNote = label.isEmpty
+      ? '给矿品位为零，精矿回收率无定义，富集比亦无定义。'
+      : '给矿的 $label 品位为零，精矿回收率无定义，富集比亦无定义。';
   return FormulaResult(
     formulaId: 'three_grade',
     formulaVersion: feedYield == null ? '1' : '2',
@@ -283,7 +312,7 @@ FormulaResult calculateThreeGrade({
         '精矿回收率': Measurement(
           recoveryPercent,
           MiningUnit.percent,
-          basis: '给矿中 $label 的质量',
+          basis: recoveryBasis,
         ),
       if (originalYieldPercent != null)
         '精矿对原矿产率': Measurement(
@@ -298,8 +327,8 @@ FormulaResult calculateThreeGrade({
     },
     steps: [
       '以一个精矿和一个尾矿的干基质量平衡为前提。'
-          '${feed.conversion('给矿 $label 品位')}，${concentrate.conversion('精矿 $label 品位')}，'
-          '${tailings.conversion('尾矿 $label 品位')}'
+          '${feed.conversion(feedLabel)}，${concentrate.conversion(concLabel)}，'
+          '${tailings.conversion(tailLabel)}'
           '${feedYield == null ? '' : '，${feedYield.conversion('给矿对原矿产率')}'}。',
       '精矿产率 = (给矿品位 − 尾矿品位) ÷ (精矿品位 − 尾矿品位) × 100% '
           '= (${feed.quantity} − ${tailings.quantity}) ÷ (${concentrate.quantity} − ${tailings.quantity}) '
@@ -313,7 +342,7 @@ FormulaResult calculateThreeGrade({
       if (originalYieldPercent != null)
         '精矿对原矿产率 = 精矿产率 × 给矿对原矿产率 = $originalYieldPercent %。',
     ],
-    notes: [if (recoveryPercent == null) '给矿的 $label 品位为零，精矿回收率无定义，富集比亦无定义。'],
+    notes: [if (recoveryPercent == null) zeroFeedNote],
   );
 }
 
@@ -331,7 +360,9 @@ _summarizeProducts(
   if (products.isEmpty) {
     throw const FormulaException(FormulaError.emptyProducts, 'products');
   }
-  final label = componentLabel(products.first.grade, 'products.0.grade');
+  final label = optionalComponentLabel(products.first.grade);
+  final gradeName = label.isEmpty ? '品位' : '$label 品位';
+  final componentName = label.isEmpty ? '目标组分的质量' : '$label 的质量';
   final zeroMass = ExactAmount(
     Measurement(0, MiningUnit.kilogram),
     MiningUnit.kilogram,
@@ -345,7 +376,7 @@ _summarizeProducts(
     final mass = ExactAmount(product.mass, MiningUnit.kilogram);
     final grade = ExactAmount(product.grade, MiningUnit.fraction);
     requireDryMass(product.mass, '$parameter.mass');
-    requireComponentLabel(product.grade, label, '$parameter.grade');
+    requireMatchingComponentLabel(product.grade, label, '$parameter.grade');
     final component = mass.scaledByFraction(grade);
     totalMass = totalMass.plus(mass);
     totalComponent = totalComponent.plus(component);
@@ -353,8 +384,8 @@ _summarizeProducts(
       selectedComponent = selectedComponent.plus(component);
     }
     steps.add(
-      '产品 ${index + 1}：${mass.conversion('干质量')}，${grade.conversion('$label 品位')}。'
-      '$label 的质量 = ${mass.quantity} × ${grade.quantity} = ${component.quantity}。',
+      '产品 ${index + 1}：${mass.conversion('干质量')}，${grade.conversion(gradeName)}。'
+      '$componentName = ${mass.quantity} × ${grade.quantity} = ${component.quantity}。',
     );
   }
   return (

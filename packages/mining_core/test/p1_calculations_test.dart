@@ -81,6 +81,20 @@ void main() {
       expect(feed.resultLabel, '给矿品位');
       expect(feed.value.basis, 'Fe');
       _expectMeasurement(feed.value, _percent, 30);
+
+      // Output grade follows the input grade unit (including g/t).
+      final feedGt = calculateYieldGradeRecovery(
+        target: YieldGradeRecoveryTarget.feedGrade,
+        yieldRate: Measurement(25, _percent),
+        concentrateGrade: _grade(
+          200,
+          unit: MiningUnit.gradeGramsPerTonne,
+          basis: '',
+        ),
+        recovery: Measurement(50, _percent),
+      );
+      expect(feedGt.value.basis, isEmpty);
+      _expectMeasurement(feedGt.value, MiningUnit.gradeGramsPerTonne, 100);
     });
 
     test('validates denominators, conservation, labels and unit kinds', () {

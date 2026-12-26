@@ -67,15 +67,25 @@ final class MethodChannelAppUpdatePlatform implements AppUpdatePlatform {
       _invoke<void>('installApk', {'filePath': path});
 
   @override
-  Future<void> openExternalUrl(Uri url) =>
-      _invoke<void>('openExternalUrl', {'url': url.toString()});
+  Future<void> openExternalUrl(Uri url) => _invokePlatform<void>(
+    'openExternalUrl',
+    {'url': url.toString()},
+    allowWindows: true,
+  );
 
-  Future<T?> _invoke<T>(String method, [Map<String, String>? args]) async {
-    if (Platform.isAndroid) {
+  Future<T?> _invoke<T>(String method, [Map<String, String>? args]) =>
+      _invokePlatform<T>(method, args);
+
+  Future<T?> _invokePlatform<T>(
+    String method,
+    Map<String, String>? args, {
+    bool allowWindows = false,
+  }) async {
+    if (Platform.isAndroid || (allowWindows && Platform.isWindows)) {
       try {
         return await _channel.invokeMethod<T>(method, args);
       } on MissingPluginException {
-        // Hosts without the Android bridge can still show the release URL.
+        // Hosts without the native bridge can still show the release URL.
       } on PlatformException catch (error) {
         throw UpdateException(error.message ?? '无法执行系统更新操作。');
       }

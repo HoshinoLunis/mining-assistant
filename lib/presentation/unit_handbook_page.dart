@@ -76,10 +76,14 @@ class UnitHandbookPage extends StatelessWidget {
                     key: ValueKey('handbook-${kind.name}'),
                     title: Text(kind.label),
                     subtitle: Text(
-                      MiningUnit.values
-                          .where((unit) => unit.kind == kind)
-                          .map((unit) => unit.symbol)
-                          .join('  ·  '),
+                      [
+                        for (final unit in MiningUnit.values.where(
+                          (unit) => unit.kind == kind,
+                        ))
+                          unit == MiningUnit.gradeGramsPerTonne
+                              ? '${unit.symbol}（仅品位）'
+                              : unit.symbol,
+                      ].join('  ·  '),
                       style: TextStyle(color: colors.onSurfaceVariant),
                     ),
                     trailing: const Icon(Icons.chevron_right_rounded),

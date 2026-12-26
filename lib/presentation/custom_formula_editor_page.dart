@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mining_core/mining_core.dart';
@@ -40,16 +41,234 @@ class _CustomFormulaEditorPageState
   );
   late int _places =
       widget.formula?.defaultDecimalPlaces ?? defaultDecimalPlaces;
+  final _canvasFocusNode = FocusNode(debugLabel: 'formula-editor-canvas');
+  final _desktopPreviewInputs = <String, TextEditingController>{};
   bool _metadata = false;
   bool _functions = false;
   bool _saving = false;
 
   @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_onHardwareKeyEvent);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_isTextInputFocused()) {
+        _canvasFocusNode.requestFocus();
+      }
+    });
+  }
+
+  @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onHardwareKeyEvent);
+    _canvasFocusNode.dispose();
+    for (final controller in _desktopPreviewInputs.values) {
+      controller.dispose();
+    }
     for (final controller in [_name, _description, _resultName, _resultUnit]) {
       controller.dispose();
     }
     super.dispose();
+  }
+
+  void _syncDesktopPreviewInputs() {
+    final ids = _editor.variables.map((v) => v.varId).toSet();
+    final removed = _desktopPreviewInputs.keys
+        .where((id) => !ids.contains(id))
+        .toList();
+    for (final id in removed) {
+      _desktopPreviewInputs.remove(id)?.dispose();
+    }
+    for (final variable in _editor.variables) {
+      _desktopPreviewInputs.putIfAbsent(
+        variable.varId,
+        () => TextEditingController(text: variable.defaultValue),
+      );
+    }
+  }
+
+  bool _isTextInputFocused() {
+    final focusContext = FocusManager.instance.primaryFocus?.context;
+    if (focusContext == null) return false;
+    return focusContext.widget is EditableText;
+  }
+
+  bool _onHardwareKeyEvent(KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return false;
+    }
+    if (!mounted ||
+        _saving ||
+        ModalRoute.of(context)?.isCurrent != true ||
+        _isTextInputFocused()) {
+      return false;
+    }
+
+    final hardware = HardwareKeyboard.instance;
+    final ctrl = hardware.isControlPressed || hardware.isMetaPressed;
+    final shift = hardware.isShiftPressed;
+    final key = event.logicalKey;
+
+    if (ctrl) {
+      if (key == LogicalKeyboardKey.keyZ) {
+        _change(shift ? _editor.redo : _editor.undo, unfocus: false);
+        return true;
+      }
+      if (key == LogicalKeyboardKey.keyY) {
+        _change(_editor.redo, unfocus: false);
+        return true;
+      }
+      if (key == LogicalKeyboardKey.keyS) {
+        _save();
+        return true;
+      }
+      return false;
+    }
+
+    if (key == LogicalKeyboardKey.arrowLeft) {
+      _change(() => _editor.move(forward: false), unfocus: false);
+      return true;
+    }
+    if (key == LogicalKeyboardKey.arrowRight) {
+      _change(() => _editor.move(forward: true), unfocus: false);
+      return true;
+    }
+    if (key == LogicalKeyboardKey.arrowUp) {
+      _change(() => _editor.moveVertical(up: true), unfocus: false);
+      return true;
+    }
+    if (key == LogicalKeyboardKey.arrowDown) {
+      _change(() => _editor.moveVertical(up: false), unfocus: false);
+      return true;
+    }
+    if (key == LogicalKeyboardKey.home) {
+      _change(() => _editor.moveToBoundary(end: false), unfocus: false);
+      return true;
+    }
+    if (key == LogicalKeyboardKey.end) {
+      _change(() => _editor.moveToBoundary(end: true), unfocus: false);
+      return true;
+    }
+    if (key == LogicalKeyboardKey.tab) {
+      _change(() => _editor.moveTab(reverse: shift), unfocus: false);
+      return true;
+    }
+    if (key == LogicalKeyboardKey.backspace) {
+      _change(_editor.backspace, unfocus: false);
+      return true;
+    }
+    if (key == LogicalKeyboardKey.delete) {
+      _change(_editor.deleteForward, unfocus: false);
+      return true;
+    }
+    if (key == LogicalKeyboardKey.escape) {
+      _change(_editor.moveOut, unfocus: false);
+      return true;
+    }
+
+    final char = event.character;
+    if (char != null && char.length == 1) {
+      if (_applyFormulaSymbol(char)) return true;
+    }
+
+    // Fallback by LogicalKeyboardKey (covers numpad, Windows IME quirks,
+    // and synthetic KeyEvents without character payloads).
+    if (shift) {
+      final shifted = switch (key) {
+        LogicalKeyboardKey.equal => '+',
+        LogicalKeyboardKey.digit8 => '*',
+        LogicalKeyboardKey.digit6 => '^',
+        LogicalKeyboardKey.digit5 => '%',
+        LogicalKeyboardKey.digit9 => '(',
+        LogicalKeyboardKey.digit0 => ')',
+        _ => null,
+      };
+      if (shifted != null) return _applyFormulaSymbol(shifted);
+    }
+    final mapped = switch (key) {
+      LogicalKeyboardKey.digit0 || LogicalKeyboardKey.numpad0 => '0',
+      LogicalKeyboardKey.digit1 || LogicalKeyboardKey.numpad1 => '1',
+      LogicalKeyboardKey.digit2 || LogicalKeyboardKey.numpad2 => '2',
+      LogicalKeyboardKey.digit3 || LogicalKeyboardKey.numpad3 => '3',
+      LogicalKeyboardKey.digit4 || LogicalKeyboardKey.numpad4 => '4',
+      LogicalKeyboardKey.digit5 || LogicalKeyboardKey.numpad5 => '5',
+      LogicalKeyboardKey.digit6 || LogicalKeyboardKey.numpad6 => '6',
+      LogicalKeyboardKey.digit7 || LogicalKeyboardKey.numpad7 => '7',
+      LogicalKeyboardKey.digit8 || LogicalKeyboardKey.numpad8 => '8',
+      LogicalKeyboardKey.digit9 || LogicalKeyboardKey.numpad9 => '9',
+      LogicalKeyboardKey.period || LogicalKeyboardKey.numpadDecimal => '.',
+      LogicalKeyboardKey.add || LogicalKeyboardKey.numpadAdd => '+',
+      LogicalKeyboardKey.minus || LogicalKeyboardKey.numpadSubtract => '-',
+      LogicalKeyboardKey.asterisk || LogicalKeyboardKey.numpadMultiply => '*',
+      LogicalKeyboardKey.slash || LogicalKeyboardKey.numpadDivide => '/',
+      LogicalKeyboardKey.caret => '^',
+      LogicalKeyboardKey.percent => '%',
+      LogicalKeyboardKey.parenthesisLeft => '(',
+      LogicalKeyboardKey.parenthesisRight => ')',
+      LogicalKeyboardKey.keyP when !shift => 'p',
+      LogicalKeyboardKey.keyE when !shift => 'e',
+      LogicalKeyboardKey.keyR when !shift => 'r',
+      _ => null,
+    };
+    if (mapped != null) return _applyFormulaSymbol(mapped);
+    return false;
+  }
+
+  bool _applyFormulaSymbol(String raw) {
+    final ch = switch (raw) {
+      '。' => '.',
+      '（' => '(',
+      '）' => ')',
+      '＋' => '+',
+      '－' || '−' => '-',
+      '×' => '*',
+      '÷' => '/',
+      _ => raw,
+    };
+    if (RegExp(r'^[0-9.]$').hasMatch(ch)) {
+      _change(() => _editor.digit(ch), unfocus: false);
+      return true;
+    }
+    switch (ch) {
+      case '+':
+        _change(() => _editor.binary(BinaryOp.add), unfocus: false);
+        return true;
+      case '-':
+        _change(() => _editor.binary(BinaryOp.sub), unfocus: false);
+        return true;
+      case '*':
+        _change(() => _editor.binary(BinaryOp.mul), unfocus: false);
+        return true;
+      case '/':
+        _change(() => _editor.binary(BinaryOp.fraction), unfocus: false);
+        return true;
+      case '^':
+        _change(() => _editor.binary(BinaryOp.pow), unfocus: false);
+        return true;
+      case '%':
+        _change(() => _editor.unary(UnaryOp.percent), unfocus: false);
+        return true;
+      case '(':
+        _change(_editor.group, unfocus: false);
+        return true;
+      case ')':
+        if (_editor.canMoveOut) {
+          _change(_editor.moveOut, unfocus: false);
+          return true;
+        }
+        return false;
+      case 'p':
+        _change(() => _editor.insertConstant(MathConstant.pi), unfocus: false);
+        return true;
+      case 'e':
+        _change(() => _editor.insertConstant(MathConstant.e), unfocus: false);
+        return true;
+      case 'r':
+        _change(() => _editor.function(MathFunction.sqrt), unfocus: false);
+        return true;
+      default:
+        return false;
+    }
   }
 
   void _notify(String message) => ScaffoldMessenger.of(context)
@@ -58,7 +277,9 @@ class _CustomFormulaEditorPageState
 
   void _change(VoidCallback action, {bool unfocus = true}) {
     if (_saving) return;
-    if (unfocus) FocusManager.instance.primaryFocus?.unfocus();
+    if (unfocus && _isTextInputFocused()) {
+      _canvasFocusNode.requestFocus();
+    }
     try {
       setState(action);
     } on ExpressionException catch (error) {
@@ -263,180 +484,321 @@ class _CustomFormulaEditorPageState
   @override
   Widget build(BuildContext context) {
     final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          widget.formula == null ? '新建自定义公式' : '编辑自定义公式',
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
-        actions: [
-          if (widget.formula != null ||
-              (_name.text.trim().isNotEmpty &&
-                  _resultName.text.trim().isNotEmpty))
+    final isWide = MediaQuery.sizeOf(context).width >= 840;
+    if (isWide) _syncDesktopPreviewInputs();
+    return Focus(
+      focusNode: _canvasFocusNode,
+      autofocus: true,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(
+            widget.formula == null ? '新建自定义公式' : '编辑自定义公式',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          actions: [
+            if (widget.formula != null ||
+                (_name.text.trim().isNotEmpty &&
+                    _resultName.text.trim().isNotEmpty))
+              IconButton(
+                key: const ValueKey('formula-editor-export'),
+                tooltip: '导出公式',
+                onPressed: _saving ? null : _export,
+                icon: const Icon(Icons.ios_share),
+              ),
             IconButton(
-              key: const ValueKey('formula-editor-export'),
-              tooltip: '导出公式',
-              onPressed: _saving ? null : _export,
-              icon: const Icon(Icons.ios_share),
+              key: const ValueKey('formula-editor-undo'),
+              tooltip: '撤销 (Ctrl+Z)',
+              onPressed: !_saving && _editor.canUndo
+                  ? () => _change(_editor.undo)
+                  : null,
+              icon: const Icon(Icons.undo),
             ),
-          IconButton(
-            key: const ValueKey('formula-editor-undo'),
-            tooltip: '撤销',
-            onPressed: !_saving && _editor.canUndo
-                ? () => _change(_editor.undo)
-                : null,
-            icon: const Icon(Icons.undo),
-          ),
-          TextButton(
-            key: const ValueKey('formula-editor-preview'),
-            onPressed: _saving ? null : _preview,
-            child: const Text('试算'),
-          ),
-          TextButton(
-            key: const ValueKey('formula-editor-save'),
-            onPressed: _saving ? null : _save,
-            child: const Text('保存'),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        top: false,
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  key: const ValueKey('formula-editor-metadata'),
-                  onPressed: () => _change(() => _metadata = !_metadata),
-                  icon: Icon(_metadata ? Icons.expand_less : Icons.expand_more),
-                  label: Text(
-                    _name.text.trim().isEmpty ? '公式信息' : _name.text.trim(),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ),
+            IconButton(
+              key: const ValueKey('formula-editor-redo'),
+              tooltip: '重做 (Ctrl+Y)',
+              onPressed: !_saving && _editor.canRedo
+                  ? () => _change(_editor.redo)
+                  : null,
+              icon: const Icon(Icons.redo),
             ),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-                children: [
-                  if (_metadata) _metadataFields(),
-                  MiningSurface(
-                    child: Padding(
-                      padding: const EdgeInsets.all(8),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  _editor.focusDescription == null
-                                      ? '自定义数值公式'
-                                      : '自定义数值公式 · ${_editor.focusDescription}',
-                                  key: const ValueKey(
-                                    'formula-editor-focus-hint',
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .labelMedium,
-                                ),
-                              ),
-                              if (_editor.canUnwrap)
-                                TextButton.icon(
-                                  key: const ValueKey('formula-key-unwrap'),
-                                  onPressed: _saving
-                                      ? null
-                                      : () => _change(_editor.unwrap),
-                                  style: TextButton.styleFrom(
-                                    minimumSize: const Size(0, 28),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                    ),
-                                    tapTargetSize:
-                                        MaterialTapTargetSize.shrinkWrap,
-                                  ),
-                                  icon: const Icon(
-                                    Icons.layers_clear_outlined,
-                                    size: 15,
-                                  ),
-                                  label: Text(_editor.unwrapLabel!),
-                                ),
-                              if (_editor.canMoveOut)
-                                TextButton.icon(
-                                  key: const ValueKey('formula-key-move-out'),
-                                  onPressed: _saving
-                                      ? null
-                                      : () => _change(_editor.moveOut),
-                                  style: TextButton.styleFrom(
-                                    minimumSize: const Size(0, 28),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                    ),
-                                    tapTargetSize:
-                                        MaterialTapTargetSize.shrinkWrap,
-                                  ),
-                                  icon: const Icon(Icons.north_east, size: 15),
-                                  label: const Text('跳出'),
-                                ),
-                            ],
-                          ),
-                          if (_editor.document.exceedsEditBudget)
-                            const Text('公式超出编辑上限，可先退格或去壳缩短公式，再添加内容。'),
-                          FormulaEditCanvas(
-                            document: _editor.document,
-                            cursor: _editor.cursor,
-                            variables: _editor.variables,
-                            resultLabel: _resultName.text.trim().isEmpty
-                                ? '结果'
-                                : _resultName.text.trim(),
-                            onCursorChanged: (cursor) =>
-                                _change(() => _editor.setCursor(cursor)),
-                            maxHeight: 145,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  _variableStrip(),
-                  if (_functions) _functionPanel(),
-                ],
+            if (!isWide)
+              TextButton(
+                key: const ValueKey('formula-editor-preview'),
+                onPressed: _saving ? null : _preview,
+                child: const Text('试算'),
               ),
+            TextButton(
+              key: const ValueKey('formula-editor-save'),
+              onPressed: _saving ? null : _save,
+              child: const Text('保存'),
             ),
-            if (!keyboard)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 7),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _keyRow([
-                      '分式',
-                      '幂',
-                      '√x',
-                      'ⁿ√x',
-                      '(...)',
-                      '函数',
-                    ], compact: true),
-                    _keyRow(['←', '→', '⌫', '清空']),
-                    _keyRow(['7', '8', '9', '÷']),
-                    _keyRow(['4', '5', '6', '×']),
-                    _keyRow(['1', '2', '3', '−']),
-                    _keyRow(['+/-', '0', '.', '+']),
-                  ],
-                ),
-              ),
           ],
+        ),
+        body: SafeArea(
+          top: false,
+          child: isWide
+              ? _buildDesktopBody(context)
+              : _buildMobileBody(keyboard),
         ),
       ),
     );
   }
+
+  Widget _buildDesktopBody(BuildContext context) {
+    return Column(
+      children: [
+        _desktopToolbar(),
+        const Divider(height: 1),
+        Expanded(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                flex: 3,
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+                  children: [
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        key: const ValueKey('formula-editor-metadata'),
+                        onPressed: () => _change(() => _metadata = !_metadata),
+                        icon: Icon(
+                          _metadata ? Icons.expand_less : Icons.expand_more,
+                        ),
+                        label: Text(
+                          _name.text.trim().isEmpty
+                              ? '公式信息'
+                              : _name.text.trim(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                    if (_metadata) _metadataFields(),
+                    const SizedBox(height: 6),
+                    _canvasCard(maxHeight: 260),
+                    const SizedBox(height: 6),
+                    Text(
+                      '快捷键：0–9 输入 · / 分式 · ^ 幂 · ↑↓←→ / Tab 移动 · '
+                      'p→π · e→e · r→√ · Ctrl+Z/Y 撤销重做 · Ctrl+S 保存',
+                      key: const ValueKey('formula-desktop-shortcut-hint'),
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    _variableStrip(),
+                    if (_functions) _functionPanel(),
+                  ],
+                ),
+              ),
+              const VerticalDivider(width: 1),
+              Expanded(
+                flex: 2,
+                child: SingleChildScrollView(
+                  key: const ValueKey('formula-desktop-preview-pane'),
+                  padding: const EdgeInsets.all(16),
+                  child: _buildDesktopPreviewPanel(),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _desktopToolbar() {
+    final blocks = <String>[
+      '分式',
+      '幂',
+      '√x',
+      'ⁿ√x',
+      '(...)',
+      '+',
+      '−',
+      '×',
+      '÷',
+      '%',
+      'π',
+      'e',
+      '函数',
+      '清空',
+    ];
+    return Material(
+      key: const ValueKey('formula-desktop-toolbar'),
+      color: Theme.of(context).colorScheme.surfaceContainerLow,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            spacing: 6,
+            children: [
+              for (final label in blocks)
+                FilledButton.tonal(
+                  key: ValueKey('formula-key-$label'),
+                  onPressed: _saving
+                      ? null
+                      : () {
+                          _press(label);
+                          _canvasFocusNode.requestFocus();
+                        },
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 32),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: Text(label),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDesktopPreviewPanel() {
+    final ast = _editor.tryBuildAst();
+    if (ast == null) {
+      return const MiningEmptyPanel('补全公式占位框后，在此实时试算。');
+    }
+    final now = DateTime.now();
+    final spec = CustomFormulaSpec(
+      id: _id,
+      name: _name.text.trim().isEmpty ? '未命名公式' : _name.text.trim(),
+      description: _description.text.trim(),
+      ast: ast,
+      variables: _editor.variables,
+      resultLabel: _resultName.text.trim().isEmpty
+          ? '结果'
+          : _resultName.text.trim(),
+      resultUnit: _resultUnit.text.trim(),
+      defaultDecimalPlaces: _places,
+      createdAt: widget.formula?.createdAt ?? now,
+      updatedAt: now,
+    );
+    return _LiveFormulaPreviewPanel(
+      formula: spec,
+      inputs: _desktopPreviewInputs,
+      onInputChanged: () => setState(() {}),
+    );
+  }
+
+  Widget _buildMobileBody(bool keyboard) => Column(
+    children: [
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            key: const ValueKey('formula-editor-metadata'),
+            onPressed: () => _change(() => _metadata = !_metadata),
+            icon: Icon(_metadata ? Icons.expand_less : Icons.expand_more),
+            label: Text(
+              _name.text.trim().isEmpty ? '公式信息' : _name.text.trim(),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ),
+      ),
+      Expanded(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+          children: [
+            if (_metadata) _metadataFields(),
+            _canvasCard(maxHeight: 145),
+            const SizedBox(height: 4),
+            _variableStrip(),
+            if (_functions) _functionPanel(),
+          ],
+        ),
+      ),
+      if (!keyboard)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 7),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _keyRow(['分式', '幂', '√x', 'ⁿ√x', '(...)', '函数'], compact: true),
+              _keyRow(['←', '→', '⌫', '清空']),
+              _keyRow(['7', '8', '9', '÷']),
+              _keyRow(['4', '5', '6', '×']),
+              _keyRow(['1', '2', '3', '−']),
+              _keyRow(['+/-', '0', '.', '+']),
+            ],
+          ),
+        ),
+    ],
+  );
+
+  Widget _canvasCard({required double maxHeight}) => MiningSurface(
+    child: Padding(
+      padding: const EdgeInsets.all(8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _editor.focusDescription == null
+                      ? '自定义数值公式'
+                      : '自定义数值公式 · ${_editor.focusDescription}',
+                  key: const ValueKey('formula-editor-focus-hint'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelMedium,
+                ),
+              ),
+              if (_editor.canUnwrap)
+                TextButton.icon(
+                  key: const ValueKey('formula-key-unwrap'),
+                  onPressed: _saving ? null : () => _change(_editor.unwrap),
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(0, 28),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  icon: const Icon(Icons.layers_clear_outlined, size: 15),
+                  label: Text(_editor.unwrapLabel!),
+                ),
+              if (_editor.canMoveOut)
+                TextButton.icon(
+                  key: const ValueKey('formula-key-move-out'),
+                  onPressed: _saving ? null : () => _change(_editor.moveOut),
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(0, 28),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  icon: const Icon(Icons.north_east, size: 15),
+                  label: const Text('跳出'),
+                ),
+            ],
+          ),
+          if (_editor.document.exceedsEditBudget)
+            const Text('公式超出编辑上限，可先退格或去壳缩短公式，再添加内容。'),
+          FormulaEditCanvas(
+            document: _editor.document,
+            cursor: _editor.cursor,
+            variables: _editor.variables,
+            resultLabel: _resultName.text.trim().isEmpty
+                ? '结果'
+                : _resultName.text.trim(),
+            onCursorChanged: (cursor) {
+              _change(() => _editor.setCursor(cursor));
+              _canvasFocusNode.requestFocus();
+            },
+            maxHeight: maxHeight,
+          ),
+        ],
+      ),
+    ),
+  );
 
   Widget _metadataFields() => Column(
     children: [
@@ -673,9 +1035,6 @@ class _FormulaPreviewState extends State<_FormulaPreview> {
 
   @override
   Widget build(BuildContext context) {
-    final formula = widget.formula;
-    final evaluation = calculateCustomFormula(formula, _inputs);
-    final result = evaluation.result;
     return _sheet(
       context,
       children: [
@@ -694,13 +1053,45 @@ class _FormulaPreviewState extends State<_FormulaPreview> {
           ],
         ),
         const SizedBox(height: 12),
+        _LiveFormulaPreviewPanel(
+          formula: widget.formula,
+          inputs: _inputs,
+          onInputChanged: () => setState(() {}),
+        ),
+      ],
+    );
+  }
+}
+
+class _LiveFormulaPreviewPanel extends StatelessWidget {
+  const _LiveFormulaPreviewPanel({
+    required this.formula,
+    required this.inputs,
+    required this.onInputChanged,
+  });
+
+  final CustomFormulaSpec formula;
+  final Map<String, TextEditingController> inputs;
+  final VoidCallback onInputChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final evaluation = calculateCustomFormula(formula, inputs);
+    final result = evaluation.result;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('实时试算', style: Theme.of(context).textTheme.titleSmall),
+        const SizedBox(height: 8),
         for (final variable in formula.variables)
           CustomFormulaInput(
             variable,
-            _inputs[variable.varId]!,
-            onChanged: () => setState(() {}),
+            inputs[variable.varId]!,
+            onChanged: onInputChanged,
           ),
         if (result != null) ...[
+          const SizedBox(height: 6),
           Text(
             formatQuantity(
               result.value,
@@ -708,15 +1099,22 @@ class _FormulaPreviewState extends State<_FormulaPreview> {
               formula.defaultDecimalPlaces,
             ),
             key: const ValueKey('formula-preview-result'),
-            style: Theme.of(context).textTheme.titleLarge,
+            style: Theme.of(context).textTheme.titleLarge?.copyWith(
+              color: Theme.of(context).colorScheme.primary,
+              fontWeight: FontWeight.w700,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
           ),
           for (final step in customFormulaSteps(
             result,
             formula.defaultDecimalPlaces,
           ))
-            Padding(padding: const EdgeInsets.only(top: 8), child: Text(step)),
+            Padding(padding: const EdgeInsets.only(top: 6), child: Text(step)),
         ] else
-          Text(evaluation.error ?? '输入变量后实时显示结果。'),
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(evaluation.error ?? '输入变量后实时显示结果。'),
+          ),
       ],
     );
   }

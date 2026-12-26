@@ -5,3 +5,4 @@ analyzer:
     - .toolchain/**
     - build/**
     - android/**
+    - windows/**

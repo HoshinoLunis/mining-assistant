@@ -1,5 +1,5 @@
-const appVersionName = '0.7.1';
-const appBuildNumber = 7;
+const appVersionName = '0.8.0';
+const appBuildNumber = 8;
 const appDisplayVersion = 'v$appVersionName';
 
 const updateManifestUrl =

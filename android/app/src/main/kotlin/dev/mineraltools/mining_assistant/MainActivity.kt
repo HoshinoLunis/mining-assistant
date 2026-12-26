@@ -169,6 +169,28 @@ class MainActivity : FlutterActivity() {
                 }
                 launchDocument(picker, DocumentRequest(SAVE_DOCUMENT, result, bytes, name))
             }
+            "shareExportFile" -> {
+                val bytes = checkedBytes(call, result) ?: return
+                val ext = allowedExportExtension(call.argument<String>("fileName"))
+                val mime = safeExportMime(call.argument<String>("mimeType"), ext)
+                val name = safeExportFileName(call.argument<String>("fileName"), ext)
+                val title = call.argument<String>("chooserTitle")?.takeIf { it.isNotBlank() } ?: "分享文件"
+                shareFile(name, bytes, mime, title, result)
+            }
+            "saveExportFile" -> {
+                if (documentRequest != null) return busy(result)
+                val bytes = checkedBytes(call, result) ?: return
+                val rawExt = call.argument<String>("extension")?.lowercase()
+                val ext = if (rawExt == XLSX_EXTENSION || rawExt == EXTENSION) rawExt else EXTENSION
+                val mime = safeExportMime(call.argument<String>("mimeType"), ext)
+                val name = safeExportFileName(call.argument<String>("suggestedFileName"), ext)
+                val picker = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = mime
+                    putExtra(Intent.EXTRA_TITLE, name)
+                }
+                launchDocument(picker, DocumentRequest(SAVE_DOCUMENT, result, bytes, name))
+            }
             "pickFormulaFile" -> {
                 if (documentRequest != null) return busy(result)
                 val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -205,7 +227,16 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun shareFormula(name: String, bytes: ByteArray, result: MethodChannel.Result) {
+    private fun shareFormula(name: String, bytes: ByteArray, result: MethodChannel.Result) =
+        shareFile(name, bytes, BINARY_MIME, "分享公式文件", result)
+
+    private fun shareFile(
+        name: String,
+        bytes: ByteArray,
+        mimeType: String,
+        chooserTitle: String,
+        result: MethodChannel.Result,
+    ) {
         runIo(result, "无法生成分享文件，请重试。") {
             val shareRoot = File(cacheDir, "formula_share")
             val staleBefore = System.currentTimeMillis() - SHARE_LIFETIME_MS
@@ -222,13 +253,13 @@ class MainActivity : FlutterActivity() {
                 if (!isDestroyed) {
                     try {
                         val send = Intent(Intent.ACTION_SEND).apply {
-                            type = BINARY_MIME
+                            type = mimeType
                             putExtra(Intent.EXTRA_STREAM, uri)
                             putExtra(Intent.EXTRA_TITLE, name)
                             clipData = ClipData.newUri(contentResolver, name, uri)
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
-                        startActivity(Intent.createChooser(send, "分享公式文件"))
+                        startActivity(Intent.createChooser(send, chooserTitle))
                         result.success(null)
                     } catch (_: Exception) {
                         result.error("share_failed", "无法打开系统分享面板，请重试。", null)
@@ -398,20 +429,31 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun safeFileName(raw: String?): String {
+    private fun safeFileName(raw: String?): String = safeExportFileName(raw, EXTENSION)
+
+    private fun allowedExportExtension(raw: String?): String =
+        if (raw.orEmpty().trim().endsWith(XLSX_EXTENSION, ignoreCase = true)) XLSX_EXTENSION else EXTENSION
+
+    private fun safeExportMime(raw: String?, extension: String): String =
+        if (extension == XLSX_EXTENSION && raw == XLSX_MIME) XLSX_MIME else BINARY_MIME
+
+    private fun safeExportFileName(raw: String?, extension: String): String {
         var base = raw.orEmpty().trim()
-        if (base.endsWith(EXTENSION, ignoreCase = true)) base = base.dropLast(EXTENSION.length)
+        if (base.endsWith(extension, ignoreCase = true)) base = base.dropLast(extension.length)
         base = base.replace(UNSAFE_FILENAME, "_").trim(' ', '.')
         val length = minOf(base.codePointCount(0, base.length), 56)
         base = base.substring(0, base.offsetByCodePoints(0, length)).trimEnd(' ', '.')
-        return base.ifBlank { "选矿自定义公式" } + EXTENSION
+        val fallback = if (extension == XLSX_EXTENSION) "批次试验汇总" else "选矿自定义公式"
+        return base.ifBlank { fallback } + extension
     }
 
     companion object {
         private const val MAX_FILE_BYTES = 16 * 1024 * 1024
         private const val MAX_PENDING_IMPORTS = 4
         private const val BINARY_MIME = "application/octet-stream"
+        private const val XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         private const val EXTENSION = ".miningformula"
+        private const val XLSX_EXTENSION = ".xlsx"
         private const val TOO_LARGE_MESSAGE = "公式文件不能超过 16 MiB。"
         private const val SAVE_DOCUMENT = 4310
         private const val OPEN_DOCUMENT = 4311

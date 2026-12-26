@@ -44,7 +44,7 @@ void main() {
         ),
       );
       await tester.scrollUntilVisible(version, 250, scrollable: scroll);
-      expect(appDisplayVersion, 'v0.7.1');
+      expect(appDisplayVersion, 'v0.8.0');
       expect(
         find.descendant(of: version, matching: find.text(appDisplayVersion)),
         findsOneWidget,
@@ -195,7 +195,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(handbook);
       await tester.pumpAndSettle();
-      expect(find.text('7 类物理量 · 21 个单位'), findsOneWidget);
+      expect(find.text('7 类物理量 · 22 个单位'), findsOneWidget);
       expect(find.text('算例／用法'), findsOneWidget);
       await tester.tap(find.text('质量'));
       await tester.pumpAndSettle();

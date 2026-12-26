@@ -265,6 +265,7 @@ class MiningSearchPill extends StatelessWidget {
     super.key,
     required this.fieldKey,
     required this.controller,
+    this.focusNode,
     required this.hintText,
     required this.onChanged,
     required this.onClear,
@@ -272,6 +273,7 @@ class MiningSearchPill extends StatelessWidget {
 
   final Key fieldKey;
   final TextEditingController controller;
+  final FocusNode? focusNode;
   final String hintText;
   final ValueChanged<String> onChanged;
   final VoidCallback onClear;
@@ -282,6 +284,7 @@ class MiningSearchPill extends StatelessWidget {
     return TextField(
       key: fieldKey,
       controller: controller,
+      focusNode: focusNode,
       textInputAction: TextInputAction.search,
       onChanged: onChanged,
       decoration: InputDecoration(

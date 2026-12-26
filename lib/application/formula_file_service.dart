@@ -16,6 +16,18 @@ abstract interface class FormulaFileService {
 
   /// The provider's display name, or null if the picker was cancelled.
   Future<String?> saveFormulaFile(String suggestedFileName, Uint8List bytes);
+  Future<void> shareExportFile({
+    required String fileName,
+    required Uint8List bytes,
+    required String mimeType,
+    String chooserTitle = '分享文件',
+  });
+  Future<String?> saveExportFile({
+    required String suggestedFileName,
+    required Uint8List bytes,
+    required String mimeType,
+    required String extension,
+  });
   Future<IncomingFormulaFile?> pickFormulaFile();
   Future<IncomingFormulaFile?> consumeInitialImportFile();
   Stream<IncomingFormulaFile> get incomingImports;
@@ -69,6 +81,45 @@ final class MethodChannelFormulaFileService implements FormulaFileService {
     final value = await _invoke<Object>(
       'saveFormulaFile',
       arguments: {'suggestedFileName': suggestedFileName, 'bytes': bytes},
+    );
+    return switch (value) {
+      {'status': 'cancelled'} => null,
+      {'status': 'saved', 'fileName': final String fileName} => fileName,
+      _ => throw const FormulaFileException('系统未返回有效的保存结果。'),
+    };
+  }
+
+  @override
+  Future<void> shareExportFile({
+    required String fileName,
+    required Uint8List bytes,
+    required String mimeType,
+    String chooserTitle = '分享文件',
+  }) => _invoke<void>(
+    'shareExportFile',
+    arguments: {
+      'fileName': fileName,
+      'bytes': bytes,
+      'mimeType': mimeType,
+      'chooserTitle': chooserTitle,
+    },
+  );
+
+  @override
+  Future<String?> saveExportFile({
+    required String suggestedFileName,
+    required Uint8List bytes,
+    required String mimeType,
+    required String extension,
+  }) async {
+    final value = await _invoke<Object>(
+      'saveExportFile',
+      arguments: {
+        'suggestedFileName': suggestedFileName,
+        'bytes': bytes,
+        'mimeType': mimeType,
+        'extension': extension,
+      },
     );
     return switch (value) {
       {'status': 'cancelled'} => null,

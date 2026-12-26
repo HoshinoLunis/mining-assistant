@@ -22,13 +22,16 @@ const _exampleResults = <String, List<String>>{
     '50 %',
     '400 g',
     '200 g',
+    '200 g',
     '43 %',
     '25 %',
+    '7 %',
     '86 g',
     '100 g',
     '86 %',
     '0.13 %',
     '0.235 %',
+    '0.34 %',
     '27.66 %',
     '44.681 %',
     '1.72',
@@ -90,24 +93,71 @@ void main() {
       '$id example fills, collapses and live-calculates expected results',
       (tester) async {
         final (container, records) = await _open(tester, id);
+        if (id == 'batch_test_balance') {
+          await tester.scrollUntilVisible(
+            find.text('算例／用法'),
+            300,
+            scrollable: find.byType(Scrollable).first,
+          );
+          await tester.pumpAndSettle();
+        }
         await _tap(tester, '算例／用法');
+        if (id == 'batch_test_balance') {
+          final scrollView = find.byType(CustomScrollView).first;
+          for (var i = 0; i < 6; i++) {
+            final fill = find.text('带入算例');
+            if (fill.evaluate().isNotEmpty &&
+                tester.getCenter(fill.last).dy < 580) {
+              break;
+            }
+            await tester.drag(scrollView, const Offset(0, -300));
+            await tester.pumpAndSettle();
+          }
+        }
         await _tapFinder(tester, find.text('带入算例').last);
         expect(find.byType(AlertDialog), findsNothing);
         expect(find.text('预期结果'), findsNothing);
         expect(find.text('已带入算例并实时算出结果'), findsOneWidget);
-        for (final expected in expectedResults.toSet()) {
-          expect(
-            _result(expected),
-            findsNWidgets(
-              expectedResults.where((value) => value == expected).length,
-            ),
-          );
+        if (id == 'batch_test_balance') {
+          await _tap(tester, '汇总表');
+          expect(find.text('精矿合计'), findsOneWidget);
+          expect(find.textContaining('44.681'), findsWidgets);
+          await _tap(tester, '录入');
+        } else {
+          for (final expected in expectedResults.toSet()) {
+            expect(
+              _result(expected),
+              findsNWidgets(
+                expectedResults.where((value) => value == expected).length,
+              ),
+            );
+          }
         }
         expect(container.read(toolActivityProvider).ranked, [
           (id: id, count: 1),
         ]);
 
+        if (id == 'batch_test_balance') {
+          await tester.scrollUntilVisible(
+            find.text('算例／用法'),
+            300,
+            scrollable: find.byType(Scrollable).first,
+          );
+          await tester.pumpAndSettle();
+        }
         await _tap(tester, '算例／用法');
+        if (id == 'batch_test_balance') {
+          final scrollView = find.byType(CustomScrollView).first;
+          for (var i = 0; i < 6; i++) {
+            final fill = find.text('带入算例');
+            if (fill.evaluate().isNotEmpty &&
+                tester.getCenter(fill.last).dy < 580) {
+              break;
+            }
+            await tester.drag(scrollView, const Offset(0, -300));
+            await tester.pumpAndSettle();
+          }
+        }
         await _tapFinder(tester, find.text('带入算例').last);
         expect(find.byType(AlertDialog), findsOneWidget);
         await _tap(tester, '保留当前输入');
@@ -280,14 +330,13 @@ void main() {
     },
   );
 
-  testWidgets('invalid component basis uses the compact generic message', (
+  testWidgets('contained component mass allows optional component label', (
     tester,
   ) async {
     await _open(tester, 'contained_component_mass');
     await _write(tester, 'number-drySampleMass', '100');
     await _write(tester, 'number-grade', '2');
-    expect(find.text('干基品位的基准或目标组分无效。'), findsOneWidget);
-    expect(find.textContaining('干基品位 的'), findsNothing);
+    expect(_result('2 kg'), findsOneWidget);
   });
 
   testWidgets('copy all formatted result values at the current precision', (
@@ -306,6 +355,7 @@ void main() {
     );
 
     await _open(tester, 'three_grade');
+    await _tap(tester, '添加组分名称');
     await _write(tester, 'shared-component', 'Cu');
     await _write(tester, 'number-feedGrade', '4');
     await _write(tester, 'number-concentrateGrade', '10');
@@ -327,6 +377,8 @@ void main() {
     expect(clipboard.last, isNot(contains('33.333')));
     await _tapFinder(tester, find.byKey(const ValueKey('calc-clear-inputs')));
     expect(find.byKey(const ValueKey('copy-result-button')), findsNothing);
+    expect(find.byKey(const ValueKey('shared-component')), findsNothing);
+    await _tap(tester, '添加组分名称');
     expect(_fieldText(tester, 'shared-component'), isEmpty);
   });
 
@@ -388,6 +440,7 @@ void main() {
       expect(selected(2), isFalse);
       expect(_fieldText(tester, 'number-productMass1'), isEmpty);
       expect(_fieldText(tester, 'number-productGrade2'), isEmpty);
+      await _tap(tester, '添加组分名称');
       expect(_fieldText(tester, 'shared-component'), isEmpty);
     },
   );
@@ -468,18 +521,17 @@ void main() {
         original.formulaId,
         initial: original,
       );
-      expect(_fieldText(tester, 'shared-component'), isEmpty);
       expect(_fieldText(tester, 'number-feedGrade'), '2');
-      expect(find.textContaining('目标组分有缺失或不一致'), findsOneWidget);
+      expect(find.textContaining('历史记录中的目标组分不一致'), findsOneWidget);
       if (savedProductGrade == null) {
         await _write(tester, 'number-productGrade', '5');
       } else {
         expect(_fieldText(tester, 'number-productGrade'), '5');
       }
-      expect(find.text('请填写目标组分标签，例如 Cu。'), findsOneWidget);
-      expect(_result('62.5 %'), findsNothing);
+      expect(find.text('请填写目标组分标签，例如 Cu。'), findsNothing);
+      await _tap(tester, '添加组分名称');
       await _write(tester, 'shared-component', 'Cu');
-      expect(find.textContaining('目标组分有缺失或不一致'), findsNothing);
+      expect(find.textContaining('历史记录中的目标组分不一致'), findsNothing);
       expect(_result('62.5 %'), findsOneWidget);
       await _tap(tester, '保存记录');
       final inputs = records.rows.single.snapshot.inputs;

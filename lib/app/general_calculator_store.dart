@@ -45,6 +45,12 @@ final class GeneralCalculation {
   String get display => _displayGeneralValue(value);
 }
 
+typedef GeneralSessionEntry = ({
+  String expression,
+  String result,
+  List<String> tokens,
+});
+
 final class GeneralCalculatorState {
   const GeneralCalculatorState._({
     this.tokens = const [],
@@ -57,6 +63,7 @@ final class GeneralCalculatorState {
     this.memo = '',
     this.savedRecordId,
     this.writing = false,
+    this.sessionHistory = const [],
   });
 
   final List<String> tokens;
@@ -69,6 +76,7 @@ final class GeneralCalculatorState {
   final String memo;
   final int? savedRecordId;
   final bool writing;
+  final List<GeneralSessionEntry> sessionHistory;
 
   String get expressionText => _joinGeneralTokens(tokens);
   String? get ansDisplay => ans == null ? null : _displayGeneralValue(ans!);
@@ -88,6 +96,7 @@ final class GeneralCalculatorState {
     memo: memo ?? this.memo,
     savedRecordId: savedRecordId ?? this.savedRecordId,
     writing: writing,
+    sessionHistory: sessionHistory,
   );
 }
 
@@ -122,7 +131,57 @@ class GeneralCalculatorStore extends Notifier<GeneralCalculatorState> {
 
   void reset() {
     _revision++;
-    state = const GeneralCalculatorState._();
+    state = GeneralCalculatorState._(sessionHistory: state.sessionHistory);
+  }
+
+  void clearSessionHistory() {
+    if (state.sessionHistory.isEmpty) return;
+    state = GeneralCalculatorState._(
+      tokens: state.tokens,
+      ans: state.ans,
+      lastEquation: state.lastEquation,
+      inputAns: state._inputAns,
+      calculation: state.calculation,
+      error: state.error,
+      confirmed: state.confirmed,
+      memo: state.memo,
+      savedRecordId: state.savedRecordId,
+      writing: state.writing,
+    );
+  }
+
+  void loadTokens(List<String> tokens) {
+    if (tokens.isEmpty) return;
+    _replace(tokens, inputAns: state.ans);
+  }
+
+  bool pasteExpression(String raw) {
+    final cleaned = raw
+        .trim()
+        .replaceAll(',', '')
+        .replaceAll('，', '')
+        .replaceAll('。', '.')
+        .replaceAll('（', '(')
+        .replaceAll('）', ')')
+        .replaceAll('＋', '+')
+        .replaceAll('－', '−')
+        .replaceAll('×', '×')
+        .replaceAll('÷', '÷')
+        .replaceAll('*', '×')
+        .replaceAll('/', '÷')
+        .replaceAll('-', '−');
+    if (cleaned.isEmpty) return false;
+    try {
+      final parsed = tokenizeGeneralExpression(cleaned);
+      if (parsed.isEmpty) return false;
+      final next = state.confirmed || state.tokens.isEmpty
+          ? parsed
+          : [...state.tokens, ...parsed];
+      _replace(next, inputAns: state.confirmed ? state.ans : state._inputAns);
+      return true;
+    } on ExpressionException {
+      return false;
+    }
   }
 
   void toggleSign() {
@@ -167,6 +226,7 @@ class GeneralCalculatorStore extends Notifier<GeneralCalculatorState> {
       inputAns: effectiveAns,
       calculation: result,
       memo: memo,
+      sessionHistory: state.sessionHistory,
     );
   }
 
@@ -188,6 +248,14 @@ class GeneralCalculatorStore extends Notifier<GeneralCalculatorState> {
     try {
       final result =
           state.calculation ?? _evaluate(state.tokens, state._inputAns);
+      final entry = (
+        expression: state.expressionText,
+        result: result.display,
+        tokens: state.tokens,
+      );
+      final nextHistory = List<GeneralSessionEntry>.unmodifiable(
+        [entry, ...state.sessionHistory].take(30),
+      );
       state = GeneralCalculatorState._(
         tokens: state.tokens,
         ans: result.value,
@@ -196,6 +264,7 @@ class GeneralCalculatorStore extends Notifier<GeneralCalculatorState> {
         calculation: result,
         confirmed: true,
         memo: state.memo,
+        sessionHistory: nextHistory,
       );
     } on ExpressionException catch (error) {
       state = GeneralCalculatorState._(
@@ -205,6 +274,7 @@ class GeneralCalculatorStore extends Notifier<GeneralCalculatorState> {
         inputAns: state._inputAns,
         error: error.message,
         memo: state.memo,
+        sessionHistory: state.sessionHistory,
       );
     }
   }

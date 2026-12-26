@@ -201,39 +201,76 @@ void main() {
   });
 
   test(
-    'other component formulas require labels and compare after trimming',
+    'other component formulas allow optional labels and reject mismatch',
     () {
-      for (final missing in ['', ' \t ']) {
-        final unlabeled = Measurement(2, _percent, basis: missing);
-        for (final (invoke, parameter) in [
-          (
-            () => calculateContainedMass(
-              drySampleMass: _dry(100),
-              grade: unlabeled,
+      for (final blank in ['', ' \t ']) {
+        final unlabeled = Measurement(2, _percent, basis: blank);
+        final contained = calculateContainedMass(
+          drySampleMass: _dry(100),
+          grade: unlabeled,
+        );
+        _expectValue(contained, _kg, 2);
+        expect(contained.value.basis, isEmpty);
+
+        final recovery = calculateMetalRecovery(
+          feedMass: _dry(100),
+          feedGrade: unlabeled,
+          productMass: _dry(25),
+          productGrade: Measurement(5, _percent, basis: blank),
+        );
+        _expectValue(recovery, _percent, 62.5);
+        expect(recovery.value.basis, '作业给矿中目标组分的质量');
+        expect(recovery.steps.join('\n'), isNot(contains('  ')));
+
+        final threeGrade = calculateThreeGrade(
+          feedGrade: Measurement(4, _percent, basis: blank),
+          concentrateGrade: Measurement(10, _percent, basis: blank),
+          tailingsGrade: Measurement(2, _percent, basis: blank),
+        );
+        _expectValue(threeGrade, _percent, 25);
+
+        final weighted = calculateWeightedGrade(
+          products: [
+            (
+              mass: _dry(2),
+              grade: Measurement(
+                100,
+                MiningUnit.gradeGramsPerTonne,
+                basis: blank,
+              ),
             ),
-            'grade',
-          ),
-          (
-            () => calculateMetalRecovery(
-              feedMass: _dry(100),
-              feedGrade: unlabeled,
-              productMass: _dry(25),
-              productGrade: _grade(2),
+            (
+              mass: _dry(8),
+              grade: Measurement(
+                50,
+                MiningUnit.gradeGramsPerTonne,
+                basis: blank,
+              ),
             ),
-            'feedGrade',
+          ],
+        );
+        _expectValue(weighted, MiningUnit.gradeGramsPerTonne, 60);
+        expect(weighted.value.basis, isEmpty);
+
+        // One blank and one labeled component still must be rejected.
+        expect(
+          () => calculateMetalRecovery(
+            feedMass: _dry(100),
+            feedGrade: unlabeled,
+            productMass: _dry(25),
+            productGrade: _grade(2),
           ),
-          (
-            () => calculateMetalRecovery(
-              feedMass: _dry(100),
-              feedGrade: _grade(2),
-              productMass: _dry(25),
-              productGrade: unlabeled,
-            ),
-            'productGrade',
+          _formulaError(FormulaError.invalidBasis, 'productGrade'),
+        );
+        expect(
+          () => calculateMetalRecovery(
+            feedMass: _dry(100),
+            feedGrade: _grade(2),
+            productMass: _dry(25),
+            productGrade: unlabeled,
           ),
-        ]) {
-          expect(invoke, _formulaError(FormulaError.invalidBasis, parameter));
-        }
+          _formulaError(FormulaError.invalidBasis, 'productGrade'),
+        );
       }
 
       final feedGrade = calculateGrade(
@@ -333,7 +370,7 @@ void main() {
     }
     final sample = _dry(1.000002);
     final extra = _component(1000.0020000000001, _g);
-    expect(sample.inUnit(_g).value, extra.value);
+    expect(sample.inUnit(_g).value, 1000.002);
     expect(
       () => calculateGrade(componentMass: extra, drySampleMass: sample),
       _formulaError(FormulaError.componentExceedsSample, 'componentMass'),

@@ -39,7 +39,7 @@ final calculatorGuides = Map<String, CalculatorGuide>.unmodifiable({
     }),
   ),
   'contained_component_mass': (
-    description: '用干样质量乘以对应组分的干基品位。',
+    description: '用干样质量乘以对应组分的干基品位。组分名称选填。',
     inputs: '干样 100 kg，Cu 干基品位 2%',
     result: 'Cu 质量 2 kg',
     example: _example({
@@ -84,22 +84,25 @@ final calculatorGuides = Map<String, CalculatorGuide>.unmodifiable({
     }),
   ),
   'batch_test_balance': (
-    description: '将勾选产品合并为精矿，以全部产品合计干重和组分质量反算原矿指标。',
-    inputs: '主元素 S，副元素 Zn\n粗Ⅰk 150 g，S 44%，Zn 0.12%\n粗Ⅱk 50 g，S 40%，Zn 0.16%\n尾矿 X 200 g，S 7%，Zn 0.34%\n合并前两项。',
+    description: '支持动态多组分与产品三态标记（未标记/精矿/尾矿），零标记直出全表与合计，反算原矿指标。',
+    inputs: '组分 S、Zn（杂质）\n粗Ⅰk 150 g（精矿），S 44%，Zn 0.12%\n粗Ⅱk 50 g（精矿），S 40%，Zn 0.16%\n尾矿 X 200 g（尾矿），S 7%，Zn 0.34%',
     result: '精矿产率 50%，精矿 S 品位 43%、回收率 86%，Zn 品位降幅 44.681%。',
     example: _example({
-      'mainComponent': _choice('S'),
-      'subComponent': _choice('Zn'),
-      for (final (index, name, mass, mainGrade, subGrade, selected) in const [
-        (1, '粗Ⅰk', '150', '44', '0.12', '是'),
-        (2, '粗Ⅱk', '50', '40', '0.16', '是'),
-        (3, '尾矿 X', '200', '7', '0.34', '否'),
+      'batchCompCount': _choice('2'),
+      'batchCompName1': _choice('S'),
+      'batchCompImpurity1': _choice('否'),
+      'batchCompName2': _choice('Zn'),
+      'batchCompImpurity2': _choice('是'),
+      for (final (index, name, role, mass, sGrade, znGrade) in const [
+        (1, '粗Ⅰk', '精矿', '150', '44', '0.12'),
+        (2, '粗Ⅱk', '精矿', '50', '40', '0.16'),
+        (3, '尾矿 X', '尾矿', '200', '7', '0.34'),
       ]) ...{
         'batchName$index': _choice(name),
+        'batchRole$index': _choice(role),
         'batchMass$index': _quantity(mass, MiningUnit.gram, dryMassBasis),
-        'batchMainGrade$index': _quantity(mainGrade, MiningUnit.percent, 'S'),
-        'batchSubGrade$index': _quantity(subGrade, MiningUnit.percent, 'Zn'),
-        'batchSelected$index': _choice(selected),
+        'batchGrade_p${index}_c1': _quantity(sGrade, MiningUnit.percent, 'S'),
+        'batchGrade_p${index}_c2': _quantity(znGrade, MiningUnit.percent, 'Zn'),
       },
     }),
   ),
@@ -351,7 +354,7 @@ final calculatorGuides = Map<String, CalculatorGuide>.unmodifiable({
     example: null,
   ),
   'unit_handbook': (
-    description: '查阅质量、粒径和质量浓度等 7 类物理量及其 21 个单位。',
+    description: '查阅质量、粒径和质量浓度等 7 类物理量及其 22 个单位。',
     inputs: '打开质量浓度，查阅 % (m/V)',
     result: '3% (m/V) 表示每 100 mL 最终溶液含 3 g 指定组分。',
     example: null,

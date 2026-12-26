@@ -1,7 +1,7 @@
 name: mining_assistant
 description: 选矿计算助手
 publish_to: 'none'
-version: 0.7.1+7
+version: 0.8.0+8
 
 environment:
   sdk: ^3.14.0

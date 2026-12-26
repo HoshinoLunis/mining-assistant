@@ -5,6 +5,7 @@ typedef _Calculated = ({
   CalculationSnapshot snapshot,
   Map<String, Measurement> measurements,
   List<({double value, String unit})> stepQuantities,
+  BatchBalanceReport? batchReport,
 });
 final _productParameter = RegExp(r'^products\.([0-9]+)\.(mass|grade)$');
 
@@ -14,12 +15,14 @@ final class _Evaluation {
     this.primaryMesh,
     this.additionalMesh,
     this.preparationSteps = const [],
+    this.batchReport,
   });
 
   final FormulaResult formula;
   final int? primaryMesh;
   final int? additionalMesh;
   final List<String> preparationSteps;
+  final BatchBalanceReport? batchReport;
 }
 
 extension _CalculatorEvaluation on _CalculatorPageState {
@@ -77,14 +80,10 @@ extension _CalculatorEvaluation on _CalculatorPageState {
           row.mass,
           label: '产品 ${index + 1} ${_hasTare ? '毛重' : '干质量'}',
         );
-        _validateEntry(
-          row.mainGrade,
-          label: '产品 ${index + 1} ${_gradeLabel(_lab.mainComponent, '主元素')}',
-        );
-        if (_hasSubComponent) {
+        for (final comp in _lab.components) {
           _validateEntry(
-            row.subGrade,
-            label: '产品 ${index + 1} ${_gradeLabel(_lab.subComponent, '副元素')}',
+            row.ensureGrade(comp.id),
+            label: '产品 ${index + 1} ${comp.displayName} 品位',
           );
         }
       }
@@ -418,6 +417,7 @@ extension _CalculatorEvaluation on _CalculatorPageState {
       steps: [...evaluation.preparationSteps, ...result.steps],
       measurements: measurements,
       stepQuantities: result.stepQuantities,
+      batchReport: evaluation.batchReport,
       snapshot: CalculationSnapshot(
         formulaId: result.formulaId,
         formulaVersion: result.formulaVersion,
@@ -431,6 +431,9 @@ extension _CalculatorEvaluation on _CalculatorPageState {
           if (additionalMesh != null) '对应目数': _recordMesh(additionalMesh),
         },
         notes: result.notes,
+        metadataJson: evaluation.batchReport == null
+            ? null
+            : encodeBatchBalanceMetadata(evaluation.batchReport!),
       ),
     );
   }

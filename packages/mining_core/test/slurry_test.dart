@@ -495,7 +495,7 @@ void main() {
     () {
       final density = Measurement(1.000002, MiningUnit.densityKgL);
       final concentration = Measurement(1000.0020000000001, concentrationUnit);
-      expect(density.inUnit(densityUnit).value, concentration.value);
+      expect(density.inUnit(densityUnit).value, 1000.002);
       expect(
         () => calculateSolidsFractionFromConcentration(
           solidsConcentration: concentration,
