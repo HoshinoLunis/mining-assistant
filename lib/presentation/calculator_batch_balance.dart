@@ -495,7 +495,8 @@ extension _CalculatorBatchBalance on _CalculatorPageState {
       }
       compSpecs.add(
         BatchComponentSpec(
-          id: comp.id,
+          // Only the UI uses sparse controller IDs after a deletion.
+          id: 'c${idx + 1}',
           name: trimmed,
           isImpurity: comp.isImpurity,
         ),
@@ -515,11 +516,12 @@ extension _CalculatorBatchBalance on _CalculatorPageState {
       inputs['batchName$position'] = _textInput(name);
       inputs['batchRole$position'] = _textInput(row.role.label);
       final grades = <String, Measurement>{};
-      for (final comp in _lab.components) {
+      for (final (idx, comp) in _lab.components.indexed) {
         final gradeEntry = row.ensureGrade(comp.id);
-        grades[comp.id] = gradeEntry.read(
+        final savedId = compSpecs[idx].id;
+        grades[savedId] = gradeEntry.read(
           inputs,
-          id: 'batchGrade_p${position}_${comp.id}',
+          id: 'batchGrade_p${position}_$savedId',
           label: '产品 $position ${comp.displayName} 品位',
           basisOverride: comp.name.text.trim(),
         );
@@ -578,7 +580,13 @@ extension _CalculatorBatchBalance on _CalculatorPageState {
       _lab.addProduct();
       return;
     }
-    final gradeKeys = inputs.keys.toList();
+    final knownIds = _lab.components.map((c) => c.id).toSet();
+    if (inputs.keys
+        .map(_batchGradeV2Pattern.firstMatch)
+        .nonNulls
+        .any((match) => !knownIds.contains(match[2]))) {
+      _restoreWarnings.add('请核对历史记录中的部分组分品位。');
+    }
     for (final index in rowIndexes) {
       final rawRole = inputs['batchRole$index']?.raw;
       final role =
@@ -599,19 +607,10 @@ extension _CalculatorBatchBalance on _CalculatorPageState {
         _restoreEntry(
           row.ensureGrade(comp.id),
           gradeInput,
+          basisOverride: comp.name.text.trim(),
           label: '产品 $index ${comp.displayName} 品位',
           allowGradeUnits: true,
         );
-      }
-      // Also restore any unmatched grade keys silently if ids changed.
-      for (final key in gradeKeys) {
-        final match = _batchGradeV2Pattern.firstMatch(key);
-        if (match != null &&
-            int.parse(match.group(1)!) == index &&
-            !_lab.components.any((c) => c.id == match.group(2)!)) {
-          _restoreWarnings.add('请核对历史记录中的部分组分品位。');
-          break;
-        }
       }
     }
   }

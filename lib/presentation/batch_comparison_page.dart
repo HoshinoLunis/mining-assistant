@@ -4,6 +4,7 @@ import 'package:mining_core/mining_core.dart';
 
 import '../app/providers.dart';
 import '../application/batch_balance_snapshot.dart';
+import '../application/batch_comparison.dart';
 import '../application/record_repository.dart';
 import 'batch_export_dialog.dart';
 import 'calculator_form_input.dart';
@@ -34,23 +35,9 @@ final class _DecodedBatch {
   }
 }
 
-final class _AlignedComponent {
-  const _AlignedComponent({
-    required this.key,
-    required this.name,
-    required this.unit,
-    required this.isImpurity,
-  });
-
-  final String key;
-  final String name;
-  final MiningUnit unit;
-  final bool isImpurity;
-}
-
 class _BatchComparisonPageState extends ConsumerState<BatchComparisonPage> {
   late final List<_DecodedBatch> _batches;
-  late final List<_AlignedComponent> _components;
+  late final List<BatchComponentColumn> _components;
   final _measuredControllers = <String, TextEditingController>{};
   final _measuredUnits = <String, MiningUnit>{};
   String? _selectedCompKey;
@@ -64,23 +51,7 @@ class _BatchComparisonPageState extends ConsumerState<BatchComparisonPage> {
         if (decodeBatchBalanceReport(record.snapshot) case final report?)
           _DecodedBatch(record: record, report: report),
     ];
-    final seen = <String, _AlignedComponent>{};
-    for (final batch in _batches) {
-      for (final comp in batch.report.components) {
-        final key = comp.displayName.toLowerCase();
-        if (seen.containsKey(key)) continue;
-        final unit =
-            batch.report.productRows.firstOrNull?.metrics[comp.id]?.gradeUnit ??
-            MiningUnit.percent;
-        seen[key] = _AlignedComponent(
-          key: key,
-          name: comp.displayName,
-          unit: unit,
-          isImpurity: comp.isImpurity,
-        );
-      }
-    }
-    _components = seen.values.toList(growable: false);
+    _components = alignBatchComponents(_batches.map((batch) => batch.report));
     for (final comp in _components) {
       _measuredControllers[comp.key] = TextEditingController();
       _measuredUnits[comp.key] = comp.unit;
@@ -95,41 +66,40 @@ class _BatchComparisonPageState extends ConsumerState<BatchComparisonPage> {
     super.dispose();
   }
 
-  Map<String, MeasuredFeedGrade> _readMeasuredGrades() {
-    final result = <String, MeasuredFeedGrade>{};
+  // Parse each field once. The export button and table use the same
+  // validated values, including the unit selected for this component.
+  _FeedChecks _feedChecks() {
+    final grades = <String, MeasuredFeedGrade>{};
+    final errors = <String, String>{};
+    final comparisons = <String, Map<int, FeedGradeComparison>>{};
     for (final comp in _components) {
       final raw = _measuredControllers[comp.key]!.text.trim();
       if (raw.isEmpty) continue;
-      final value = double.tryParse(raw);
-      if (value == null || !value.isFinite || value < 0) continue;
-      result[comp.key] = MeasuredFeedGrade(
-        value: value,
-        unit: _measuredUnits[comp.key]!,
-      );
+      try {
+        final measured = Measurement.parse(
+          raw,
+          _measuredUnits[comp.key]!,
+        ).inUnit(comp.unit);
+        final values = <int, FeedGradeComparison>{};
+        for (final batch in _batches) {
+          final spec = _findComp(batch.report, comp.key);
+          final metric = batch.report.totalRow.metrics[spec?.id];
+          if (metric == null) continue;
+          values[batch.record.id] = compareFeedGrades(
+            calculated: Measurement(metric.grade, metric.gradeUnit),
+            measured: measured,
+          );
+        }
+        comparisons[comp.key] = values;
+        grades[comp.key] = MeasuredFeedGrade(
+          value: measured.value,
+          unit: measured.unit,
+        );
+      } on UnitException catch (error) {
+        errors[comp.key] = calculatorUnitMessage(error.code);
+      }
     }
-    return result;
-  }
-
-  double? _convertedMeasured(_AlignedComponent comp) {
-    final mg = _readMeasuredGrades()[comp.key];
-    if (mg == null) return null;
-    try {
-      return Measurement(mg.value, mg.unit).inUnit(comp.unit).value;
-    } on UnitException {
-      return null;
-    }
-  }
-
-  double _convertGrade(double value, MiningUnit from, MiningUnit to) {
-    if (from == to) return value;
-    final diff = from.scaleExponent - to.scaleExponent;
-    return value * double.parse('1e$diff');
-  }
-
-  double _convertMass(double value, MiningUnit from, MiningUnit to) {
-    if (from == to) return value;
-    final diff = from.scaleExponent - to.scaleExponent;
-    return value * double.parse('1e$diff');
+    return (grades: grades, errors: errors, comparisons: comparisons);
   }
 
   @override
@@ -139,6 +109,7 @@ class _BatchComparisonPageState extends ConsumerState<BatchComparisonPage> {
     );
     final colors = Theme.of(context).colorScheme;
     final theme = Theme.of(context);
+    final checks = _feedChecks();
     final baseMassUnit =
         _batches.firstOrNull?.report.massUnit ?? MiningUnit.gram;
     final visibleComps = _selectedCompKey == null
@@ -154,20 +125,22 @@ class _BatchComparisonPageState extends ConsumerState<BatchComparisonPage> {
           if (_batches.isNotEmpty)
             FilledButton.tonalIcon(
               key: const ValueKey('batch-compare-export-xlsx'),
-              onPressed: () => exportBatchXlsxDialog(
-                context,
-                ref.read(formulaFileServiceProvider),
-                [
-                  for (final b in _batches)
-                    BatchExportItem(
-                      title: b.displayName,
-                      calculatedAt: b.record.snapshot.calculatedAt,
-                      memo: b.record.snapshot.memo,
-                      report: b.report,
+              onPressed: checks.errors.isNotEmpty
+                  ? null
+                  : () => exportBatchXlsxDialog(
+                      context,
+                      ref.read(formulaFileServiceProvider),
+                      [
+                        for (final b in _batches)
+                          BatchExportItem(
+                            title: b.displayName,
+                            calculatedAt: b.record.snapshot.calculatedAt,
+                            memo: b.record.snapshot.memo,
+                            report: b.report,
+                          ),
+                      ],
+                      measuredFeedGrades: checks.grades,
                     ),
-                ],
-                measuredFeedGrades: _readMeasuredGrades(),
-              ),
               icon: const Icon(Icons.table_view_rounded, size: 17),
               label: const Text('导出双 Sheet .xlsx'),
             ),
@@ -195,7 +168,9 @@ class _BatchComparisonPageState extends ConsumerState<BatchComparisonPage> {
                         ),
                       ),
                       subtitle: Text(
-                        '填写后自动计算各批次反算原矿相对实测给矿的绝对/相对误差，并写入导出表格',
+                        checks.errors.isEmpty
+                            ? '填写后自动计算各批次反算原矿相对实测给矿的绝对/相对误差，并写入导出表格'
+                            : '请先修正实测给矿品位后再导出。',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colors.onSurfaceVariant,
                         ),
@@ -218,11 +193,15 @@ class _BatchComparisonPageState extends ConsumerState<BatchComparisonPage> {
                                         const TextInputType.numberWithOptions(
                                           decimal: true,
                                         ),
-                                    decoration: calculatorFieldDecoration(
-                                      context,
-                                      '实测给矿 ${comp.name} 品位',
-                                      hint: '留空不校核',
-                                    ),
+                                    decoration:
+                                        calculatorFieldDecoration(
+                                          context,
+                                          '实测给矿 ${comp.name} 品位',
+                                          hint: '留空不校核',
+                                        ).copyWith(
+                                          errorText: checks.errors[comp.key],
+                                          errorMaxLines: 4,
+                                        ),
                                     onChanged: (_) => setState(() {}),
                                   ),
                                 ),
@@ -293,6 +272,7 @@ class _BatchComparisonPageState extends ConsumerState<BatchComparisonPage> {
                     context,
                     baseMassUnit: baseMassUnit,
                     visibleComps: visibleComps,
+                    comparisons: checks.comparisons,
                     places: places,
                   ),
                 ],
@@ -304,25 +284,22 @@ class _BatchComparisonPageState extends ConsumerState<BatchComparisonPage> {
   Widget _buildComparisonTable(
     BuildContext context, {
     required MiningUnit baseMassUnit,
-    required List<_AlignedComponent> visibleComps,
+    required List<BatchComponentColumn> visibleComps,
+    required Map<String, Map<int, FeedGradeComparison>> comparisons,
     required int places,
   }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final measured = {
-      for (final comp in visibleComps) comp.key: _convertedMeasured(comp),
-    };
     final cols = <_CompareCol>[
       _CompareCol(
         '合计干重\n(${baseMassUnit.symbol})',
         90,
         (b) => (
           text: formatQuantity(
-            _convertMass(
+            Measurement(
               b.report.totalRow.dryMass,
               b.report.massUnit,
-              baseMassUnit,
-            ),
+            ).inUnit(baseMassUnit).value,
             '',
             places,
           ),
@@ -352,7 +329,7 @@ class _BatchComparisonPageState extends ConsumerState<BatchComparisonPage> {
           if (m == null) return (text: '—', warn: false);
           return (
             text: formatQuantity(
-              _convertGrade(m.grade, m.gradeUnit, comp.unit),
+              Measurement(m.grade, m.gradeUnit).inUnit(comp.unit).value,
               '',
               places,
             ),
@@ -375,19 +352,17 @@ class _BatchComparisonPageState extends ConsumerState<BatchComparisonPage> {
           if (m == null) return (text: '—', warn: false);
           return (
             text: formatQuantity(
-              _convertGrade(m.grade, m.gradeUnit, comp.unit),
+              Measurement(m.grade, m.gradeUnit).inUnit(comp.unit).value,
               '',
               places,
             ),
             warn: false,
           );
         }),
-        if (measured[comp.key] case final mg?) ...[
+        if (comparisons[comp.key] case final values?) ...[
           _CompareCol('${comp.name}绝对误差\n(${comp.unit.symbol})', 96, (b) {
-            final pair = _findComp(b.report, comp.key);
-            final m = pair == null ? null : b.report.totalRow.metrics[pair.id];
-            if (m == null) return (text: '—', warn: false);
-            final diff = _convertGrade(m.grade, m.gradeUnit, comp.unit) - mg;
+            final diff = values[b.record.id]?.difference;
+            if (diff == null) return (text: '—', warn: false);
             final prefix = diff > 0 ? '+' : '';
             return (
               text: '$prefix${formatQuantity(diff, '', places)}',
@@ -395,18 +370,14 @@ class _BatchComparisonPageState extends ConsumerState<BatchComparisonPage> {
             );
           }),
           _CompareCol('${comp.name}相对误差\n(%)', 92, (b) {
-            final pair = _findComp(b.report, comp.key);
-            final m = pair == null ? null : b.report.totalRow.metrics[pair.id];
-            if (m == null) return (text: '—', warn: false);
-            if (mg == 0) return (text: '无定义', warn: false);
-            final rel =
-                (_convertGrade(m.grade, m.gradeUnit, comp.unit) - mg) /
-                mg *
-                100;
+            final check = values[b.record.id];
+            if (check == null) return (text: '—', warn: false);
+            final rel = check.relativePercent;
+            if (rel == null) return (text: '无定义', warn: false);
             final prefix = rel > 0 ? '+' : '';
             return (
               text: '$prefix${formatQuantity(rel, '%', places)}',
-              warn: rel.abs() > 5,
+              warn: check.exceedsFivePercent,
             );
           }),
         ],
@@ -571,6 +542,12 @@ class _BatchComparisonPageState extends ConsumerState<BatchComparisonPage> {
     return null;
   }
 }
+
+typedef _FeedChecks = ({
+  Map<String, MeasuredFeedGrade> grades,
+  Map<String, String> errors,
+  Map<String, Map<int, FeedGradeComparison>> comparisons,
+});
 
 final class _CompareCol {
   const _CompareCol(this.title, this.width, this.valueFor);

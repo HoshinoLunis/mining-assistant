@@ -13,6 +13,44 @@ final _v1BatchRowPattern = RegExp(
 String encodeBatchBalanceMetadata(BatchBalanceReport report) =>
     jsonEncode(report.toJson());
 
+final _gradeKey = RegExp(r'^batchGrade_p(\d+)_(c\d+)$');
+
+/// 0.8.0 stored component labels by position but assays by the old controller
+/// ID. Re-map a copy, leaving the frozen database row untouched. Never guess
+/// when labels or IDs disagree with the saved grade basis.
+Map<String, RecordedInput> batchInputsForRead(
+  CalculationSnapshot snapshot, {
+  BatchBalanceReport? report,
+}) {
+  final inputs = snapshot.inputs;
+  if (!inputs.containsKey('batchCompCount')) return inputs;
+  final components = (report ?? decodeBatchBalanceReport(snapshot))?.components;
+  if (components == null) return inputs;
+  final ids = <String, String>{};
+  for (final (index, component) in components.indexed) {
+    final position = index + 1;
+    if (ids.containsKey(component.id) ||
+        inputs['batchCompName$position']?.raw.trim() != component.name.trim()) {
+      return inputs;
+    }
+    ids[component.id] = 'c$position';
+  }
+  if (ids.entries.every((pair) => pair.key == pair.value)) return inputs;
+
+  final mapped = <String, RecordedInput>{};
+  for (final entry in inputs.entries) {
+    var key = entry.key;
+    final grade = _gradeKey.firstMatch(key);
+    if (grade != null) {
+      final id = ids[grade[2]];
+      if (id == null) return inputs;
+      key = 'batchGrade_p${grade[1]}_$id';
+    }
+    mapped[key] = entry.value;
+  }
+  return mapped;
+}
+
 /// Decodes a structured [BatchBalanceReport] from either a v2 snapshot
 /// (`metadataJson`) or a legacy v1 snapshot (`inputs`).
 BatchBalanceReport? decodeBatchBalanceReport(CalculationSnapshot snapshot) {
@@ -24,6 +62,7 @@ BatchBalanceReport? decodeBatchBalanceReport(CalculationSnapshot snapshot) {
       final decoded = jsonDecode(rawMeta);
       if (decoded is Map<String, Object?> &&
           decoded['type'] == batchBalanceMetadataType) {
+        _restoreZeroMassAssays(decoded, snapshot.inputs);
         return BatchBalanceReport.fromJson(decoded);
       }
     } on FormatException {
@@ -34,6 +73,37 @@ BatchBalanceReport? decodeBatchBalanceReport(CalculationSnapshot snapshot) {
   }
 
   return _reconstructV1BatchReport(snapshot.inputs);
+}
+
+// Older snapshots computed every product's grade as contained mass / dry
+// mass, losing the recorded assay when the net mass was zero. Only repair
+// those product cells in the decoded copy, never recompute historical totals.
+void _restoreZeroMassAssays(
+  Map<String, Object?> data,
+  Map<String, RecordedInput> inputs,
+) {
+  final rows = data['productRows'];
+  if (rows is! List) return;
+  for (final (index, row) in rows.indexed) {
+    if (row is! Map || row['dryMass'] != 0) continue;
+    final metrics = row['metrics'];
+    if (metrics is! Map<String, Object?>) continue;
+    for (final entry in metrics.entries) {
+      final metric = entry.value;
+      final raw = inputs['batchGrade_p${index + 1}_${entry.key}'];
+      if (metric is! Map || raw == null || metric['grade'] != 0) continue;
+      final name = raw.basis.trim();
+      if ((name.isEmpty ? '目标组分' : name) != metric['componentName']) continue;
+      final unit = _unitBySymbol(raw.unit, QuantityKind.massFraction);
+      if (unit == null) continue;
+      try {
+        final target = MiningUnit.values.byName(metric['gradeUnit'] as String);
+        metric['grade'] = Measurement.parse(raw.raw, unit).inUnit(target).value;
+      } on UnitException {
+        // An unusable input must not invalidate the entire saved report.
+      }
+    }
+  }
 }
 
 BatchBalanceReport? _reconstructV1BatchReport(

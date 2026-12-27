@@ -4,6 +4,13 @@
 
 核心计算、试验历史、自定义公式与应用设置均离线保存在本机 SQLite 数据库中，无广告、不申请危险存储权限，支持绿色便携运行模式与纯 Dart 动态公式 Excel（`.xlsx`）导出。Android 端仅在检查与下载更新时按需访问 GitHub Releases，并支持 SHA-256 完整性校验。
 
+## v0.8.1 更新
+
+- 修复删除组分后的历史品位错位，并保留零净重产品的实测品位。
+- 保留窗口缩放前的表单输入。编辑公式信息时，物理键盘只操作当前文本框。计算纸带使用每笔计算原先引用的 Ans。
+- 校核相对误差的绝对值严格大于 5% 才预警。无效品位会在输入框提示，Excel 导出将无定义指标与真实的数值零区分开。
+- 修正跨栏历史搜索匹配数提示。原有数据库继续使用，无需手动转换。
+
 ## 界面预览
 
 ### Windows x64 桌面端
@@ -16,7 +23,7 @@
 | :---: | :---: |
 | <img src="docs/screenshots/win-general-calculator.png" alt="Windows 通用科学计算器与本次计算纸带" width="440"> | <img src="docs/screenshots/win-formula-editor.png" alt="Windows 二维自定义公式编辑器与实时试算" width="440"> |
 
-### Android 移动端（v0.8.0 新改动与核心界面）
+### Android 移动端
 
 | 批次试验汇总表（首列冻结 + 多组分筛选） | 多批次对比与实测给矿校核 |
 | :---: | :---: |
@@ -51,9 +58,11 @@
 
 | 平台 | 文件 | 说明 |
 | --- | --- | --- |
-| Android 7.0+ | `mining-assistant-0.8.0-release.apk` | 正式签名通用 APK（`minSdk 24`，`targetSdk 36`，含 `arm64-v8a` / `armeabi-v7a` / `x86_64`） |
-| Windows x64（安装版） | `mining-assistant-0.8.0-windows-x64-setup.exe` | Inno Setup 安装向导，支持用户级 `.miningformula` 文件关联（无需管理员权限） |
-| Windows x64（便携版） | `mining-assistant-0.8.0-windows-x64-portable.zip` | 解压即用；保留同级 `portable.flag` 时数据写入本目录 `data\mining_assistant.sqlite` |
+| Android 7.0+ | `mining-assistant-0.8.1-release.apk` | 正式签名通用 APK（`minSdk 24`，`targetSdk 36`，含 `arm64-v8a` / `armeabi-v7a` / `x86_64`） |
+| Windows x64（安装版） | `mining-assistant-0.8.1-windows-x64-setup.exe` | Inno Setup 安装向导，支持用户级 `.miningformula` 文件关联（无需管理员权限） |
+| Windows x64（便携版） | `mining-assistant-0.8.1-windows-x64-portable.zip` | 解压即用；保留同级 `portable.flag` 时数据写入本目录 `data\mining_assistant.sqlite` |
+
+**Windows 便携版升级**  请先退出所有实例，备份 `data\mining_assistant.sqlite` 与同名的 `-wal`、`-shm`、`-journal` 文件（如有）。将新版完整解压至新的可写目录，第一次启动前仅将备份的数据库及附属文件复制到新 `data` 目录。该目录也包含程序和资源，切勿整目录覆盖。请保留 `portable.flag` 并确保目录可写，否则程序会使用系统用户目录。核对版本、历史与设置后再处理旧目录。
 
 历史 v0.7.0 完整公式口径与文件协议说明见 [v0.7.0 技术说明文档](docs/v0.7.0-technical-documentation.md)。
 

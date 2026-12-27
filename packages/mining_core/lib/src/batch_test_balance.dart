@@ -666,7 +666,11 @@ BatchBalanceReport calculateBatchTestBalanceV2({
       final compMass = contained[comp.id]!;
       final compTotal = totalContained[comp.id]!;
       final fraction = dry.isZero ? ExactRatio.zero : compMass / dry;
-      final gradeValue = (fraction * scale).toDouble();
+      // Product grades are measured inputs, even if gross equals tare.
+      // Aggregates alone derive grade from contained mass and dry mass.
+      final gradeValue = productIndex == null
+          ? (fraction * scale).toDouble()
+          : products[productIndex].grades[comp.id]!.inUnit(compUnit).value;
       final distribution = _distributionPercent(compMass, compTotal);
       double? enrichmentRatio;
       double? impurityDecrease;

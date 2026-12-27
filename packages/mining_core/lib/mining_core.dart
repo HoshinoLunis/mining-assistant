@@ -3,6 +3,7 @@ export 'src/beneficiation_p1.dart';
 export 'src/batch_test_balance.dart';
 export 'src/dry_yield.dart';
 export 'src/expression.dart';
+export 'src/feed_grade_comparison.dart';
 export 'src/particle_size.dart';
 export 'src/rapid_sieve.dart';
 export 'src/reagent.dart';

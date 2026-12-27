@@ -52,7 +52,97 @@ int _crc32(List<int> bytes) {
   return (crc ^ 0xFFFFFFFF) & 0xFFFFFFFF;
 }
 
+String _cell(String sheet, String id) =>
+    RegExp('<c r="$id"[^>]*>.*?</c>').firstMatch(sheet)!.group(0)!;
+
+BatchExportItem _item(
+  double a,
+  double b, {
+  double mass = 50,
+  bool impurity = false,
+}) => BatchExportItem(
+  title: 'Au',
+  calculatedAt: DateTime(2026),
+  report: calculateBatchTestBalanceV2(
+    components: [
+      BatchComponentSpec(id: 'c1', name: 'Au', isImpurity: impurity),
+    ],
+    products: [
+      (
+        name: 'C',
+        role: BatchProductRole.concentrate,
+        mass: Measurement(mass, MiningUnit.gram, basis: dryMassBasis),
+        grades: {'c1': Measurement(a, MiningUnit.percent)},
+      ),
+      (
+        name: 'T',
+        role: BatchProductRole.tailings,
+        mass: Measurement(50, MiningUnit.gram, basis: dryMassBasis),
+        grades: {'c1': Measurement(b, MiningUnit.percent)},
+      ),
+    ],
+  ),
+);
+
 void main() {
+  test(
+    'zero references keep recalculable formulas and undefined string caches',
+    () {
+      final files = _unzipUtf8(
+        buildBatchBalanceXlsx(
+          items: [_item(10, 2), _item(0, 0), _item(30, 5, mass: 0)],
+          measuredFeedGrades: const {
+            'au': MeasuredFeedGrade(value: 0, unit: MiningUnit.percent),
+          },
+        ),
+      );
+      final summary = files['xl/worksheets/sheet1.xml']!;
+      final detail = files['xl/worksheets/sheet2.xml']!;
+      for (final cell in [
+        _cell(summary, 'I5'),
+        _cell(summary, 'E6'),
+        _cell(summary, 'F6'),
+        _cell(summary, 'F7'),
+        _cell(detail, 'G12'),
+        _cell(detail, 'G14'),
+        _cell(detail, 'G16'),
+        _cell(detail, 'H14'),
+        _cell(detail, 'H23'),
+      ]) {
+        expect(cell, contains('t="str"'));
+        expect(cell, contains('<f>'));
+        expect(cell, contains('<v>无定义</v>'));
+      }
+      expect(
+        _cell(summary, 'I5'),
+        contains(r'IF($B$2=0,&quot;无定义&quot;,(G5-$B$2)/$B$2*100)'),
+      );
+      expect(_cell(detail, 'E21'), contains('<v>30</v>'));
+      expect(_cell(detail, 'F21'), contains('<v>0</v>'));
+      expect(_cell(summary, 'H5'), contains('<v>6</v>'));
+    },
+  );
+
+  test('real zero recovery, decrease and error remain numeric', () {
+    final files = _unzipUtf8(
+      buildBatchBalanceXlsx(
+        items: [_item(6, 6, impurity: true), _item(0, 12)],
+        measuredFeedGrades: const {
+          'au': MeasuredFeedGrade(
+            value: 60000,
+            unit: MiningUnit.gradeGramsPerTonne,
+          ),
+        },
+      ),
+    );
+    final summary = files['xl/worksheets/sheet1.xml']!;
+    for (final id in ['F5', 'H5', 'I5', 'E6', 'H6', 'I6']) {
+      expect(_cell(summary, id), contains('<v>0</v>'), reason: id);
+      expect(_cell(summary, id), isNot(contains('t="str"')));
+    }
+    expect(_cell(summary, 'F6'), contains('<v>100</v>'));
+  });
+
   test('single batch exports valid single-sheet dynamic-formula xlsx', () {
     final report = calculateBatchTestBalanceV2(
       components: const [

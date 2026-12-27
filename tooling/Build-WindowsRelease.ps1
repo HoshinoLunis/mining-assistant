@@ -104,9 +104,11 @@ try {
 
 使用说明：
 1. 解压至任意可写目录后，双击 mining_assistant.exe 即可运行。
-2. 同级目录保留 portable.flag 时，计算历史与设置保存在本目录 data\mining_assistant.sqlite，不会写入系统用户目录。
+2. 保留 portable.flag 并确保 data\ 可写，计算历史与设置将保存到 data\mining_assistant.sqlite。缺少标记或目录不可写时，程序会改用系统用户目录。
 3. 导出 Excel（.xlsx）与自定义公式（.miningformula）支持原生另存为对话框。
-4. 如需升级便携版，请保留旧版 data\ 文件夹并覆盖其余程序文件。
+4. 升级前退出所有实例，备份旧版 data\mining_assistant.sqlite 以及同名的 -wal、-shm、-journal 文件（如有）。
+5. 将新版完整解压到新的可写目录，首次启动前仅将备份的数据库及其附属文件复制到新 data\。请勿用旧 data\ 整体覆盖新目录，里面还有新版程序和资源。
+6. 启动新版核对版本、历史和设置。确认无误前保留旧目录与备份。
 "@ | Set-Content -LiteralPath (Join-Path $portableStage '使用说明.txt') -Encoding UTF8
 
     Write-Host "Creating portable ZIP: $portableZip ..."

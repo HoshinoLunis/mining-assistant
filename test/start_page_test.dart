@@ -44,7 +44,8 @@ void main() {
         ),
       );
       await tester.scrollUntilVisible(version, 250, scrollable: scroll);
-      expect(appDisplayVersion, 'v0.8.0');
+      expect(appDisplayVersion, 'v0.8.1');
+      expect(appBuildNumber, 9);
       expect(
         find.descendant(of: version, matching: find.text(appDisplayVersion)),
         findsOneWidget,

@@ -582,43 +582,44 @@ class _MiningNavigationState extends ConsumerState<_MiningNavigation> {
         }
       },
       child: Scaffold(
-        body: isWide
-            ? Row(
-                children: [
-                  NavigationRail(
-                    key: const ValueKey('desktop-nav-rail'),
-                    selectedIndex: _selected.index,
-                    labelType: NavigationRailLabelType.all,
-                    onDestinationSelected: (index) =>
-                        _select(_Destination.values[index]),
-                    destinations: const [
-                      NavigationRailDestination(
-                        icon: Icon(Icons.space_dashboard_outlined),
-                        selectedIcon: Icon(Icons.space_dashboard_rounded),
-                        label: Text('工作台'),
-                      ),
-                      NavigationRailDestination(
-                        icon: Icon(Icons.calculate_outlined),
-                        selectedIcon: Icon(Icons.calculate_rounded),
-                        label: Text('计算器'),
-                      ),
-                      NavigationRailDestination(
-                        icon: Icon(Icons.grid_view_outlined),
-                        selectedIcon: Icon(Icons.grid_view_rounded),
-                        label: Text('分类'),
-                      ),
-                      NavigationRailDestination(
-                        icon: Icon(Icons.history_outlined),
-                        selectedIcon: Icon(Icons.history_rounded),
-                        label: Text('历史'),
-                      ),
-                    ],
+        // Keep the calculator subtree in the same slot across breakpoints.
+        body: Row(
+          children: [
+            if (isWide) ...[
+              NavigationRail(
+                key: const ValueKey('desktop-nav-rail'),
+                selectedIndex: _selected.index,
+                labelType: NavigationRailLabelType.all,
+                onDestinationSelected: (index) =>
+                    _select(_Destination.values[index]),
+                destinations: const [
+                  NavigationRailDestination(
+                    icon: Icon(Icons.space_dashboard_outlined),
+                    selectedIcon: Icon(Icons.space_dashboard_rounded),
+                    label: Text('工作台'),
                   ),
-                  const VerticalDivider(width: 1),
-                  Expanded(child: stack),
+                  NavigationRailDestination(
+                    icon: Icon(Icons.calculate_outlined),
+                    selectedIcon: Icon(Icons.calculate_rounded),
+                    label: Text('计算器'),
+                  ),
+                  NavigationRailDestination(
+                    icon: Icon(Icons.grid_view_outlined),
+                    selectedIcon: Icon(Icons.grid_view_rounded),
+                    label: Text('分类'),
+                  ),
+                  NavigationRailDestination(
+                    icon: Icon(Icons.history_outlined),
+                    selectedIcon: Icon(Icons.history_rounded),
+                    label: Text('历史'),
+                  ),
                 ],
-              )
-            : stack,
+              ),
+              const VerticalDivider(width: 1),
+            ],
+            Expanded(key: const ValueKey('navigation-content'), child: stack),
+          ],
+        ),
         bottomNavigationBar: isWide
             ? null
             : NavigationBar(

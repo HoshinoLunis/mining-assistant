@@ -49,6 +49,7 @@ typedef GeneralSessionEntry = ({
   String expression,
   String result,
   List<String> tokens,
+  ExpressionValue? referencedAns,
 });
 
 final class GeneralCalculatorState {
@@ -80,6 +81,19 @@ final class GeneralCalculatorState {
 
   String get expressionText => _joinGeneralTokens(tokens);
   String? get ansDisplay => ans == null ? null : _displayGeneralValue(ans!);
+
+  // A recalled expression may reference a different Ans from the latest
+  // result. Keep the live Ans unchanged for the next independent calculation.
+  String get answerContext {
+    final input = _inputAns;
+    if (!confirmed &&
+        input != null &&
+        !identical(input, ans) &&
+        tokens.contains('Ans')) {
+      return '本式引用 ${_displayGeneralValue(input)}';
+    }
+    return lastEquation ?? ansDisplay ?? '—';
+  }
 
   GeneralCalculatorState _withWrite({
     required bool writing,
@@ -150,9 +164,8 @@ class GeneralCalculatorStore extends Notifier<GeneralCalculatorState> {
     );
   }
 
-  void loadTokens(List<String> tokens) {
-    if (tokens.isEmpty) return;
-    _replace(tokens, inputAns: state.ans);
+  void replay(GeneralSessionEntry entry) {
+    _replace(entry.tokens, inputAns: entry.referencedAns);
   }
 
   bool pasteExpression(String raw) {
@@ -252,6 +265,7 @@ class GeneralCalculatorStore extends Notifier<GeneralCalculatorState> {
         expression: state.expressionText,
         result: result.display,
         tokens: state.tokens,
+        referencedAns: result.referencedAns,
       );
       final nextHistory = List<GeneralSessionEntry>.unmodifiable(
         [entry, ...state.sessionHistory].take(30),

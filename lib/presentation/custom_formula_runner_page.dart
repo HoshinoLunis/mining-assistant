@@ -5,7 +5,7 @@ import 'package:mining_core/mining_core.dart';
 import '../app/providers.dart';
 import '../application/custom_formula_snapshot.dart';
 import '../application/record_repository.dart';
-import 'calculator_page.dart'
+import 'calculator_actions.dart'
     show
         CalculatorBottomActions,
         showCalculationStepsBottomSheet,

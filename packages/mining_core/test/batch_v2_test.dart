@@ -226,6 +226,35 @@ void main() {
       expect(report.notes.join('\n'), contains('未发生品位降幅'));
     });
 
+    test('gross equal to tare preserves assay, but adds no metal or yield', () {
+      final report = calculateBatchTestBalanceV2(
+        components: const [BatchComponentSpec(id: 'c1', name: 'Au')],
+        uniformTare: Measurement(10, _g),
+        products: [
+          (
+            name: 'A',
+            role: BatchProductRole.concentrate,
+            mass: Measurement(110, _g),
+            grades: {'c1': Measurement(200, _gt)},
+          ),
+          (
+            name: 'B',
+            role: BatchProductRole.tailings,
+            mass: Measurement(0.01, _kg),
+            grades: {'c1': Measurement(0.008, _percent)},
+          ),
+        ],
+      );
+      final row = report.productRows.last;
+      expect(row.dryMass, 0);
+      expect(row.yieldPercent, 0);
+      expect(row.metrics['c1']!.gradeUnit, _gt);
+      expect(row.metrics['c1']!.grade, 80);
+      expect(row.metrics['c1']!.containedMass, 0);
+      expect(report.totalRow.metrics['c1']!.grade, 200);
+      expect(report.concentrateRow!.metrics['c1']!.distributionPercent, 100);
+    });
+
     test('zero-dry subtotal avoids division by zero', () {
       final report = calculateBatchTestBalanceV2(
         components: const [BatchComponentSpec(id: 'c1', name: 'Cu')],

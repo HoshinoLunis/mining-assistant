@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app/providers.dart';
-import 'calculator_page.dart' show showMemoBottomSheet;
+import 'calculator_actions.dart' show showMemoBottomSheet;
+import 'calculator_keyboard.dart';
+import 'general_calculator_tape.dart';
 import 'mining_widgets.dart';
 import 'tool_favorite_button.dart';
 
@@ -168,12 +170,6 @@ class _GeneralCalculatorPageState extends ConsumerState<GeneralCalculatorPage> {
     }
   }
 
-  bool _isTextInputFocused() {
-    final focusContext = FocusManager.instance.primaryFocus?.context;
-    if (focusContext == null) return false;
-    return focusContext.widget is EditableText;
-  }
-
   bool _onHardwareKeyEvent(KeyEvent event) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return false;
@@ -181,7 +177,7 @@ class _GeneralCalculatorPageState extends ConsumerState<GeneralCalculatorPage> {
     if (!mounted ||
         !TickerMode.valuesOf(context).enabled ||
         ModalRoute.of(context)?.isCurrent != true ||
-        _isTextInputFocused()) {
+        isEditingText) {
       return false;
     }
 
@@ -239,72 +235,10 @@ class _GeneralCalculatorPageState extends ConsumerState<GeneralCalculatorPage> {
       return true;
     }
 
-    final char = event.character;
-    if (char != null && char.length == 1) {
-      if (_applyChar(char)) return true;
-    }
-
-    if (shift) {
-      final shifted = switch (key) {
-        LogicalKeyboardKey.equal => '+',
-        LogicalKeyboardKey.digit8 => '*',
-        LogicalKeyboardKey.digit6 => '^',
-        LogicalKeyboardKey.digit5 => '%',
-        LogicalKeyboardKey.digit9 => '(',
-        LogicalKeyboardKey.digit0 => ')',
-        _ => null,
-      };
-      if (shifted != null) return _applyChar(shifted);
-    }
-
-    // Fallback by LogicalKeyboardKey (covers synthetic events without character).
-    final mapped = switch (key) {
-      LogicalKeyboardKey.digit0 || LogicalKeyboardKey.numpad0 => '0',
-      LogicalKeyboardKey.digit1 || LogicalKeyboardKey.numpad1 => '1',
-      LogicalKeyboardKey.digit2 || LogicalKeyboardKey.numpad2 => '2',
-      LogicalKeyboardKey.digit3 || LogicalKeyboardKey.numpad3 => '3',
-      LogicalKeyboardKey.digit4 || LogicalKeyboardKey.numpad4 => '4',
-      LogicalKeyboardKey.digit5 || LogicalKeyboardKey.numpad5 => '5',
-      LogicalKeyboardKey.digit6 || LogicalKeyboardKey.numpad6 => '6',
-      LogicalKeyboardKey.digit7 || LogicalKeyboardKey.numpad7 => '7',
-      LogicalKeyboardKey.digit8 || LogicalKeyboardKey.numpad8 => '8',
-      LogicalKeyboardKey.digit9 || LogicalKeyboardKey.numpad9 => '9',
-      LogicalKeyboardKey.period || LogicalKeyboardKey.numpadDecimal => '.',
-      LogicalKeyboardKey.add || LogicalKeyboardKey.numpadAdd => '+',
-      LogicalKeyboardKey.minus || LogicalKeyboardKey.numpadSubtract => '-',
-      LogicalKeyboardKey.asterisk || LogicalKeyboardKey.numpadMultiply => '*',
-      LogicalKeyboardKey.slash || LogicalKeyboardKey.numpadDivide => '/',
-      LogicalKeyboardKey.percent => '%',
-      LogicalKeyboardKey.caret => '^',
-      LogicalKeyboardKey.parenthesisLeft => '(',
-      LogicalKeyboardKey.parenthesisRight => ')',
-      LogicalKeyboardKey.equal || LogicalKeyboardKey.numpadEqual => '=',
-      LogicalKeyboardKey.keyS when !shift => 's',
-      LogicalKeyboardKey.keyC when !shift => 'c',
-      LogicalKeyboardKey.keyT when !shift => 't',
-      LogicalKeyboardKey.keyR when !shift => 'r',
-      LogicalKeyboardKey.keyL when !shift => 'l',
-      LogicalKeyboardKey.keyG when !shift => 'g',
-      LogicalKeyboardKey.keyX when !shift => 'x',
-      LogicalKeyboardKey.keyB when !shift => 'b',
-      LogicalKeyboardKey.keyP when !shift => 'p',
-      LogicalKeyboardKey.keyE when !shift => 'e',
-      LogicalKeyboardKey.keyA when !shift => 'a',
-      _ => null,
-    };
-    if (mapped != null) return _applyChar(mapped);
-    return false;
+    return dispatchCalculatorKey(event, _applyChar);
   }
 
-  bool _applyChar(String raw) {
-    final ch = switch (raw) {
-      '。' => '.',
-      '（' => '(',
-      '）' => ')',
-      '＋' => '+',
-      '－' => '-',
-      _ => raw,
-    };
+  bool _applyChar(String ch) {
     if (RegExp(r'^[0-9.]$').hasMatch(ch)) {
       _store.enter(ch);
       return true;
@@ -314,15 +248,12 @@ class _GeneralCalculatorPageState extends ConsumerState<GeneralCalculatorPage> {
         _store.enter('+');
         return true;
       case '-':
-      case '−':
         _store.enter('−');
         return true;
       case '*':
-      case '×':
         _store.enter('×');
         return true;
       case '/':
-      case '÷':
         _store.enter('÷');
         return true;
       case '%':
@@ -657,123 +588,13 @@ class _GeneralCalculatorPageState extends ConsumerState<GeneralCalculatorPage> {
             const VerticalDivider(width: 1),
             SizedBox(
               width: sideWidth,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            '本次计算纸带',
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                        if (session.sessionHistory.isNotEmpty)
-                          TextButton(
-                            key: const ValueKey('general-clear-tape'),
-                            onPressed: _store.clearSessionHistory,
-                            child: const Text('清空'),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Expanded(
-                      child: session.sessionHistory.isEmpty
-                          ? const MiningEmptyPanel(
-                              '按下 Enter 或 = 后，算式与结果会记录在这里，点击可回填。',
-                            )
-                          : ListView.separated(
-                              itemCount: session.sessionHistory.length,
-                              separatorBuilder: (_, _) =>
-                                  const SizedBox(height: 6),
-                              itemBuilder: (context, index) {
-                                final item = session.sessionHistory[index];
-                                return Material(
-                                  color: colors.surfaceContainerLow,
-                                  borderRadius: BorderRadius.circular(12),
-                                  clipBehavior: Clip.antiAlias,
-                                  child: InkWell(
-                                    key: ValueKey('general-tape-$index'),
-                                    onTap: () => _store.loadTokens(item.tokens),
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 12,
-                                        vertical: 10,
-                                      ),
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.end,
-                                        children: [
-                                          Text(
-                                            item.expression,
-                                            maxLines: 2,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: theme.textTheme.bodySmall
-                                                ?.copyWith(
-                                                  color:
-                                                      colors.onSurfaceVariant,
-                                                ),
-                                          ),
-                                          const SizedBox(height: 2),
-                                          Text(
-                                            '= ${item.result}',
-                                            style: theme.textTheme.titleMedium
-                                                ?.copyWith(
-                                                  fontWeight: FontWeight.w700,
-                                                  fontFeatures: const [
-                                                    FontFeature.tabularFigures(),
-                                                  ],
-                                                ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                    ),
-                    const SizedBox(height: 10),
-                    MiningSurface(
-                      color: colors.surfaceContainerLow,
-                      child: ExpansionTile(
-                        initiallyExpanded: _showShortcuts,
-                        onExpansionChanged: (expanded) =>
-                            setState(() => _showShortcuts = expanded),
-                        shape: const Border(),
-                        collapsedShape: const Border(),
-                        title: Text(
-                          '键盘快捷键速查',
-                          style: theme.textTheme.labelLarge?.copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        childrenPadding: const EdgeInsets.fromLTRB(
-                          14,
-                          0,
-                          14,
-                          12,
-                        ),
-                        children: const [
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: Text(
-                              '数字/运算：0–9、.、+ - * / % ^ ( )（含小键盘与中文全角）\n'
-                              '计算/编辑：Enter 或 = 确认 · Backspace 退格 · Esc 清除 · Delete 重置 · F9 取反\n'
-                              '科学速录：s→sin  c→cos  t→tan  r→√  l→ln  g→lg  x→exp  b→abs  p→π  e→e  a→Ans\n'
-                              '效率操作：Ctrl+C 复制 · Ctrl+V 粘贴 · Ctrl+S 保存 · Ctrl+M 备注',
-                              style: TextStyle(fontSize: 12, height: 1.5),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
+              child: GeneralCalculatorTape(
+                entries: session.sessionHistory,
+                onClear: _store.clearSessionHistory,
+                onReplay: _store.replay,
+                shortcutsExpanded: _showShortcuts,
+                onExpansionChanged: (expanded) =>
+                    setState(() => _showShortcuts = expanded),
               ),
             ),
           ],
@@ -914,7 +735,7 @@ class _GeneralCalculatorPageState extends ConsumerState<GeneralCalculatorPage> {
                 const SizedBox(width: 6),
                 Expanded(
                   child: _scrollingText(
-                    session.lastEquation ?? session.ansDisplay ?? '—',
+                    session.answerContext,
                     key: const ValueKey('general-last-equation'),
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: colors.onSurfaceVariant,

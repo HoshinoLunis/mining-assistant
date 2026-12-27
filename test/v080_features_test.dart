@@ -50,7 +50,8 @@ class _MemoryRecordRepo implements RecordRepository {
 
 Widget _wrap(Widget home, {RecordRepository? records}) => ProviderScope(
   overrides: [
-    if (records != null) recordRepositoryProvider.overrideWithValue(records),
+    // Layout and keyboard tests must not open the user's application database.
+    recordRepositoryProvider.overrideWithValue(records ?? _MemoryRecordRepo()),
   ],
   child: MaterialApp(home: home),
 );

@@ -34,7 +34,11 @@ class _BatchBalanceTableViewState extends State<BatchBalanceTableView> {
   void didUpdateWidget(covariant BatchBalanceTableView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (_selectedComponentId != null &&
-        !widget.report.components.any((c) => c.id == _selectedComponentId)) {
+        (widget.report.components.length !=
+                oldWidget.report.components.length ||
+            !widget.report.components.any(
+              (c) => c.id == _selectedComponentId,
+            ))) {
       _selectedComponentId = null;
     }
   }
